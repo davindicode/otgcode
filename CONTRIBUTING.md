@@ -47,8 +47,9 @@ walks the flows the unit tests can only see one side of: sign-in, the account
 cards, the dialogs that have to escape the Settings panel, removal, the four
 viewers against the CSP, the device lock, **Back to login**, and — with two
 live sessions — a password change signing out one account and not the other.
-Exits non-zero on the first thing that is wrong, and leaves screenshots in
-`.verify-shots/`.
+It also measures one row of the keyboard, since whether two controls line up
+is not something jsdom can answer. Exits non-zero on the first thing that is
+wrong, and leaves screenshots in `.verify-shots/`.
 
 Not part of `pnpm test` or CI: it needs a Chromium (`CHROME_BIN`, one
 Playwright has cached, or a system one) and a port, where `pnpm test` needs

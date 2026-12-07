@@ -146,6 +146,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ctrl+q` and `alt+q` under WSL rather than `alt+enter` and `alt+up`, and the
   commands keyboard drops `nvidia-smi` on macOS while `free -h` becomes
   `vm_stat` and `lscpu` a `sysctl`. Four entries, no per-platform tables.
+- **A CLI's slash commands line up with the selectors beside them.** They sit
+  in a scrolling box carrying 4px of shadow room underneath, and that padding
+  is part of what a centred row centres — so the chips sat 2px above the mode
+  and CLI selectors, and above the `+` and `edit` on their own line. Measured
+  in a browser, which is the only thing that can answer it, and `pnpm
+  verify:ui` measures it now.
 - **The keyboard's mode list is three, not eight.** A keyboard per CLI put
   claude, codex, agy, omp, pi and opencode in the same list as `main` and
   `git`, so the list grew with every CLI added and the one thing they share —
@@ -203,6 +209,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A coding CLI's keyboard could not scroll that CLI.** Only agy had anything
+  that moved its transcript, so reading back a few screens meant leaving the
+  keyboard you were working in. Each CLI now carries the paging keys its own
+  build binds, read out of its keybinding table rather than assumed. The two
+  that keep no screen of their own — Claude Code and Codex print into the
+  terminal's scrollback instead of taking the alternate screen — reach for
+  what actually holds that history: tmux's scrollback on a tmux tab, the
+  pane's own on a plain one.
+- **`pnpm verify:ui` could fail on its first step.** It waited a fixed 1.2s
+  after each navigation, which on a loaded machine left it typing into the
+  "Loading OTG Code" splash. It now waits for the page to paint and for the
+  app to have replaced that splash.
 - **Signing in could land you straight back on the lock screen.** Any 401 from
   our own API is read as "your session ended", which is right for an expiry
   and wrong for a request that left before the session began — a queued

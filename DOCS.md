@@ -163,7 +163,12 @@ of them, each with its own selectors beside it for what it is showing:
   `omp`, `pi` and `opencode`, where `agy` is the Antigravity CLI, `omp` is Oh
   My Pi and `pi` the harness it forked from. Each carries the key its own docs
   name for approving a tool call — `y` for agy, `Ctrl+Q` for omp — rather than
-  assuming every CLI asks with a list you arrow through
+  assuming every CLI asks with a list you arrow through. **Each also scrolls
+  its own history**, so reading back does not mean changing keyboard: `agy`,
+  `omp`, `pi` and `opencode` take the alternate screen and get the page keys
+  they bind themselves, while `claude` and `codex` print into the terminal's
+  scrollback and get that instead — tmux's on a tmux tab, the pane's own on a
+  plain one
 - **git** — status, log, diff, add, fetch, pull, push, stash, branch, commit
   with a message, and `user.name` / `user.email` setup. Plus `q`, because git
   pages `log` and `diff` by default

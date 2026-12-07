@@ -95,6 +95,22 @@ async function signIn(device: Device, user: string, password: string): Promise<v
   throw new Error(`${device.label}: still on the lock screen as ${user}`);
 }
 
+/**
+ * Wait for the app to have replaced its own splash.
+ *
+ * `goto` waits for the page to paint, and the first thing it paints is
+ * "Loading OTG Code…" — the server-rendered shell, before the bundle has
+ * hydrated and the form exists. Typing into that read `.focus()` off a null,
+ * which is how this run failed on a machine with something else on it.
+ */
+async function loaded(device: Device): Promise<void> {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (!/Loading OTG Code/.test(await device.evaluate<string>(PAGE_TEXT))) return;
+    await wait(250);
+  }
+  throw new Error(`${device.label}: the app never finished loading`);
+}
+
 /** Type into a field by its placeholder, the way a person reaches for it. */
 async function fill(device: Device, placeholder: string, value: string): Promise<void> {
   await device.evaluate(`document.querySelector('[placeholder=${JSON.stringify(placeholder)}]').focus()`);
@@ -183,6 +199,7 @@ async function main(): Promise<void> {
     // ---- the admin, on the first device -------------------------------
     const admin = await browser.device("admin");
     await admin.goto(base);
+    await loaded(admin);
     await admin.shot(join(SHOTS, "01-login.png"));
     const lockScreen = await admin.evaluate<string>(PAGE_TEXT);
     check("the lock screen asks for a username and a password", /Unlock/.test(lockScreen) && /Stay signed in/.test(lockScreen));
@@ -325,6 +342,7 @@ async function main(): Promise<void> {
     // ---- a second device, on the same account -------------------------
     const second = await browser.device("second");
     await second.goto(base);
+    await loaded(second);
     await signIn(second, "root", PASSWORDS.root);
     const gate = await second.evaluate<string>(PAGE_TEXT);
     check("a second device on the same account is held at the gate", /Already open on another device|took the session/.test(gate));
@@ -391,6 +409,7 @@ async function main(): Promise<void> {
     // bob's cookie was signed under the old hash, so his next request is a
     // 401 and the client shows the lock screen.
     await second.goto(base);
+    await loaded(second);
     await wait(1200);
     check("the account whose password changed is signed out", /Unlock/.test(await second.evaluate<string>(PAGE_TEXT)));
     await second.shot(join(SHOTS, "13-signed-out.png"));
@@ -413,6 +432,32 @@ async function main(): Promise<void> {
       JSON.stringify(forAdmin),
     );
     await admin.shot(join(SHOTS, "14-peer-admin.png"));
+
+    // ---- the keyboard, where a row is measured and not described ------
+    // A browser is the only thing that can say whether these line up: the
+    // chips sit in a scrolling box with 4px of shadow room under them, and
+    // that padding is part of what a centred row centres.
+    await press(admin, "Settings");
+    await wait(600);
+    await press(admin, "New tab");
+    await wait(600);
+    await admin.evaluate(`[...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Terminal")).click()`);
+    await wait(3000);
+    await press(admin, "keyboard");
+    await wait(700);
+    await press(admin, "main");
+    await press(admin, "coding");
+    await wait(600);
+    const row = await admin.evaluate<string>(`
+      (() => {
+        const chip = [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "/clear");
+        const sel = document.querySelector('button[aria-label="CLI: claude"]');
+        if (!chip || !sel) return JSON.stringify({ missing: !chip ? "chip" : "selector" });
+        const c = chip.getBoundingClientRect(), s = sel.getBoundingClientRect();
+        return JSON.stringify({ off: +((c.top + c.height / 2) - (s.top + s.height / 2)).toFixed(1) });
+      })()`);
+    check("a CLI's slash commands sit on the same line as the selectors beside them", /"off":0(\.0)?[,}]/.test(row), row);
+    await admin.shot(join(SHOTS, "15-coding-keyboard.png"));
   } finally {
     const noise = serverLog.split("\n").filter((line) => /error/i.test(line));
     if (noise.length) console.log(`\n  Server said:\n${noise.slice(-5).join("\n")}`);
