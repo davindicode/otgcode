@@ -21,6 +21,9 @@ Thumbs.db
 # Claude Code local settings
 .claude/
 
+# Screenshots from `pnpm verify:ui`
+/.verify-shots/
+
 # Logs
 *.log
 /tmp/

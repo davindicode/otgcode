@@ -22,7 +22,8 @@
     "typecheck": "react-router typegen && tsc",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:ui": "tsx scripts/verify-ui.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
