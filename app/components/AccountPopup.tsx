@@ -1,26 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { signedInSince } from "~/lib/format";
 import { useAuthStore } from "~/stores/authStore";
-
-/** How long this session has been going: "3h 12m". */
-function duration(ms: number): string {
-  const mins = Math.max(0, Math.floor(ms / 60000));
-  const days = Math.floor(mins / 1440);
-  const hours = Math.floor((mins % 1440) / 60);
-  const rest = mins % 60;
-  if (days) return `${days}d ${hours}h`;
-  if (hours) return `${hours}h ${rest}m`;
-  return `${rest}m`;
-}
-
-/** The clock time it started, for when "4h 2m" is not the question. */
-function clock(at: number): string {
-  return new Date(at).toLocaleString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    day: "numeric",
-    month: "short",
-  });
-}
+import ChangePasswordDialog from "./ChangePasswordDialog";
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -38,12 +19,17 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
  * a preference — it ends the thing you are doing — and the shell runs as a
  * particular user, which is worth being able to check without opening a
  * settings page to find it.
+ *
+ * Your own password is here for the same reason, and because this is the one
+ * place every account has — AccountsPanel is the admin's list of other people.
  */
 export default function AccountPopup({ onClose }: { onClose: () => void }) {
-  const user = useAuthStore((s) => s.user);
-  const enabled = useAuthStore((s) => s.enabled);
+  const account = useAuthStore((s) => s.account);
+  const osUser = useAuthStore((s) => s.osUser);
+  const host = useAuthStore((s) => s.host);
   const since = useAuthStore((s) => s.since);
   const logout = useAuthStore((s) => s.logout);
+  const [changing, setChanging] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   // So the elapsed time is right the whole time the popup is open, rather than
@@ -56,9 +42,12 @@ export default function AccountPopup({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // The dialog portals out of this panel and closes on Escape itself, so
+      // handling it here too would shut both with one press.
+      if (e.key === "Escape" && !changing) onClose();
     };
     const onDown = (e: MouseEvent) => {
+      if (changing) return;
       const target = e.target as Element | null;
       if (target?.closest("[data-header-panel-trigger]")) return;
       if (panelRef.current && !panelRef.current.contains(target as Node)) onClose();
@@ -69,7 +58,7 @@ export default function AccountPopup({ onClose }: { onClose: () => void }) {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
     };
-  }, [onClose]);
+  }, [onClose, changing]);
 
   return (
     <div
@@ -88,31 +77,45 @@ export default function AccountPopup({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="px-3 py-2">
-        <Row label="User" value={<span className="font-mono">{user || "unknown"}</span>} />
-        {since !== null && (
-          <>
-            <Row label="Online" value={duration(Date.now() - since)} />
-            <Row label="Signed in" value={clock(since)} />
-          </>
-        )}
-        {!enabled && <Row label="Login" value="not required" />}
+        <Row
+          label="Signed in as"
+          value={
+            <span className="font-mono">
+              {account?.name || "unknown"}
+              {account?.role === "admin" && <span className="ml-1 text-blue-400">admin</span>}
+            </span>
+          }
+        />
+        {/* The two are different things and used to be one row. An account is
+            who you signed in as; the OS user is who your shell runs as, and
+            every account shares that one. */}
+        <Row label="Shell runs as" value={<span className="font-mono">{osUser || "unknown"}</span>} />
+        {host && <Row label="Host" value={<span className="font-mono">{host}</span>} />}
+        {/* One row, not two: "4m" and "6 Dec, 09:02" are the same fact from
+            either end. See `signedInSince`. */}
+        {since !== null && <Row label="Signed in since" value={signedInSince(since)} />}
       </div>
 
-      {enabled ? (
-        <div className="border-t border-line px-3 py-2">
+      <div className="space-y-1.5 border-t border-line px-3 py-2">
+        <button
+          type="button"
+          onClick={logout}
+          className="relief w-full rounded-control px-2.5 py-1.5 text-xs text-ink-muted transition-colors hover:text-ink"
+        >
+          Sign out
+        </button>
+        {account && (
           <button
             type="button"
-            onClick={logout}
+            onClick={() => setChanging(true)}
             className="relief w-full rounded-control px-2.5 py-1.5 text-xs text-ink-muted transition-colors hover:text-ink"
           >
-            Sign out
+            Change password
           </button>
-        </div>
-      ) : (
-        <p className="border-t border-line px-3 py-2 text-[10px] leading-relaxed text-ink-ghost">
-          Anyone with the tunnel URL reaches a shell as this user. Settings can put a password in front of it.
-        </p>
-      )}
+        )}
+      </div>
+
+      {changing && account && <ChangePasswordDialog target={account} mine onClose={() => setChanging(false)} />}
     </div>
   );
 }

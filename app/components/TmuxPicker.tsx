@@ -122,7 +122,7 @@ export default function TmuxPicker({ onClose }: { onClose: () => void }) {
       {killing && (
         <ConfirmDialog
           title={`Kill ${killing}?`}
-          body="Every window and process in the session ends. This cannot be undone, and any tab attached to it closes."
+          body="Ends every window and process. Any attached tab closes."
           confirmLabel="Kill session"
           danger
           onConfirm={() => {

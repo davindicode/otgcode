@@ -14,6 +14,22 @@ function apiPath(input: RequestInfo | URL): string {
 let watching = false;
 
 /**
+ * Which session a request was issued under.
+ *
+ * A 401 only means "your session ended" for the session that made the
+ * request. One issued before a sign-in — a queued workspace write, a poll
+ * still in flight — answers 401 because there was no session yet, and that
+ * answer can arrive after the new session has started. It then locked a
+ * browser that had just signed in successfully, which is reproducible: sign
+ * out and back in on a browser that had the app open.
+ *
+ * Counted here rather than announced by the login call site, because this is
+ * already the one place that watches every response: a session beginning and
+ * a session ending are the same question asked of the same traffic.
+ */
+let sessionEpoch = 0;
+
+/**
  * Shows the lock screen when the session expires, wherever that is noticed.
  *
  * The socket stays authenticated from its handshake, so an expiry is only ever
@@ -33,9 +49,11 @@ export function watchForExpiredSession(): void {
 
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
+    const issuedUnder = sessionEpoch;
     const response = await original(input, init);
-    if (response.status === 401) {
-      const path = apiPath(input);
+    const path = apiPath(input);
+    if (response.ok && path === "/api/auth/login") sessionEpoch++;
+    if (response.status === 401 && issuedUnder === sessionEpoch) {
       if (path.startsWith("/api/") && !path.startsWith("/api/auth/")) {
         useAuthStore.getState().lock();
       }

@@ -1,10 +1,12 @@
 import "dotenv/config";
 import { createServer } from "node:http";
+import { hostname } from "node:os";
 import express from "express";
 import { Server as SocketIOServer } from "socket.io";
-import { isPasswordEnabled } from "./auth.js";
+import { ensureFirstAccount } from "./accounts-cli.js";
+import { loadConfig, localUsername } from "./auth.js";
 import { authGate, gateSocketIO, mountAuthRoutes } from "./auth-routes.js";
-import { dim, isLoopbackHost, localAddresses } from "./cli.js";
+import { dim, isLoopbackHost, localAddresses, privateAccessHints } from "./cli.js";
 import { mountCwdRoute } from "./cwd.js";
 import { gatePresence } from "./presence.js";
 import { mountProxy } from "./proxy.js";
@@ -51,7 +53,7 @@ async function main() {
   // Remove default request size limits for uploads
   httpServer.maxHeadersCount = 0;
 
-  // Optional access password. The gate is mounted ahead of every route below
+  // The login gate, mounted ahead of every route below
   // (uploads, zip download, proxy, React Router) so nothing is reachable while
   // the app is locked, and ahead of the auth router so that changing the
   // password still requires a valid session once one is set.
@@ -139,31 +141,50 @@ async function main() {
     else next(err);
   });
 
-  // Read before the port opens. A config file that exists but cannot be parsed
-  // is a hard failure now (see `loadConfig`), and the difference between
-  // reading it here and reading it in the banner below is the difference
-  // between refusing to start and dying with the socket already accepting.
-  const passwordOn = isPasswordEnabled();
+  // Before the port opens, both of them. A config that cannot be parsed, or
+  // that is from before accounts existed, is a hard failure (see `loadConfig`)
+  // — and the difference between reading it here and reading it in the banner
+  // below is the difference between refusing to start and dying with the
+  // socket already accepting.
+  //
+  // Then the account itself: nothing is served without one, so this asks for
+  // it on a terminal and stops with instructions anywhere else. A fresh host
+  // therefore has no window in which it is reachable and has no account, which
+  // is what a setup page in the app could never avoid being.
+  await ensureFirstAccount();
+  const accounts = loadConfig().users.length;
 
   await new Promise<void>((ready) => {
     httpServer.listen(PORT, HOST, () => {
       console.log(`\n  ${dim(`OTG Code running on http://localhost:${PORT}`)}`);
-      // On the same network this skips DNS and Cloudflare entirely, which is
-      // both faster and immune to a fresh tunnel hostname's resolver lag.
-      // Not when bound to loopback: those addresses would refuse the
-      // connection, and printing them as the way in is worse than silence.
-      if (!isLoopbackHost(HOST)) {
+      // What is actually reachable, which is not the same as what interfaces
+      // exist. `localAddresses` enumerates all of them, so printing it
+      // unconditionally advertised addresses that refuse the connection:
+      // every LAN address under a loopback bind, and every *other* interface
+      // under a bind to one specific address. Only the unbound case can
+      // honestly offer the whole list.
+      if (isLoopbackHost(HOST)) {
+        console.log(dim(`  Bound to ${HOST} — reachable from this machine only`));
+      } else if (HOST) {
+        console.log(dim(`  Bound to ${HOST}:        http://${HOST}:${PORT}`));
+      } else {
+        // On the same network this skips DNS and Cloudflare entirely, which is
+        // both faster and immune to a fresh tunnel hostname's resolver lag.
         for (const address of localAddresses(PORT)) {
           console.log(dim(`  On this network:    ${address}`));
         }
-      } else {
-        console.log(dim(`  Bound to ${HOST} — reachable from this machine only`));
       }
-      console.log(
-        passwordOn
-          ? "  Access password: on\n"
-          : `  ${dim("Access password: off (enable it in Settings for an extra layer)")}\n`,
-      );
+      // Always at least one by here, or the server would have stopped above.
+      console.log(`  Accounts: ${accounts}${dim(" — pnpm user list")}`);
+      // With no tunnel there is otherwise nothing on screen saying how to
+      // reach this from another device, which is the one thing a private
+      // deployment needs told — and the reason people reach for the quick
+      // tunnel when they did not need public exposure at all.
+      if (!useTunnel) {
+        const hints = privateAccessHints(PORT, HOST, localUsername(), hostname());
+        if (hints.length > 0) console.log(`\n${hints.join("\n")}`);
+      }
+      console.log("");
       ready();
     });
   });
@@ -189,4 +210,10 @@ async function main() {
   }
 }
 
-main().catch(console.error);
+// Non-zero, so a service manager sees a failed start rather than a clean
+// exit: this is reached when the build is missing, a port is taken, or the
+// config cannot be read.
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

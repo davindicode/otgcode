@@ -124,15 +124,38 @@ fi
 # server, where a non-numeric port becomes NaN and listens on a random one.
 # ---------------------------------------------------------------------------
 usage() {
-  printf '  %sUsage%s  ./start.sh [--port N]\n\n' "$BOLD" "$RESET"
+  printf '  %sUsage%s  ./start.sh [--port N] [--private | --no-tunnel]\n\n' "$BOLD" "$RESET"
   printf '    -p, --port N   port to serve on (default 7777, or OTG_PORT)\n'
+  printf '        --private  no public exposure: loopback only, no tunnel.\n'
+  printf '                   Reach it over ssh -L, Tailscale, WireGuard or\n'
+  printf '                   your own reverse proxy. Respects OTG_HOST if set\n'
+  printf '    --no-tunnel    skip the tunnel but bind as usual (LAN included)\n'
   printf '    -h, --help     this\n\n'
 }
 
+# Whether to open a Cloudflare Quick Tunnel. Off means no public inbound port
+# at all, which is the stronger setup and the one a VPS wants: the tunnel puts
+# a public hostname in front of a shell, so the account password is then the
+# only layer. Over ssh -L or a private network you have authenticated before
+# anything is reachable.
+USE_TUNNEL=1
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    -p|--port) OTG_PORT="${2:-}"; shift 2 ;;
+    # The missing-value case is its own error. `shift 2` with nothing after
+    # the flag fails under `set -e`, so the script used to exit having printed
+    # nothing at all; and an empty OTG_PORT falls through `${OTG_PORT:-7777}`
+    # to the default, so the "not a number" check below never sees it either —
+    # which would start a server on 7777 for someone who asked for a port.
+    -p|--port)
+      [ $# -ge 2 ] || die "--port needs a number." "  ${DIM}Example: ./start.sh --port 8080${RESET}\n"
+      OTG_PORT="$2"; shift 2 ;;
     --port=*)  OTG_PORT="${1#*=}"; shift ;;
+    --no-tunnel) USE_TUNNEL=0; shift ;;
+    # Loopback unless the caller named an interface themselves — binding a
+    # Tailscale or WireGuard address is as private and reachable from your
+    # other devices without a forward, so `--private` must not overrule it.
+    --private) USE_TUNNEL=0; OTG_HOST="${OTG_HOST:-127.0.0.1}"; shift ;;
     -h|--help) printf '\n'; usage; exit 0 ;;
     *) printf '\n  %s%s%s Unknown option: %s\n\n' "$RED" "$MARK_BAD" "$RESET" "$1"; usage; exit 1 ;;
   esac
@@ -144,6 +167,7 @@ case "$PORT" in
 esac
 [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "Port $PORT is out of range." "  ${DIM}Pick one between 1 and 65535.${RESET}\n"
 export OTG_PORT="$PORT"
+[ -n "${OTG_HOST:-}" ] && export OTG_HOST
 VERSION=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' package.json | head -1)
 
 printf '\n  %sOTG Code%s %sv%s%s\n' "$BOLD" "$RESET" "$DIM" "${VERSION:-?}" "$RESET"
@@ -270,7 +294,21 @@ fi
 
 # ---------------------------------------------------------------------------
 # cloudflared
+#
+# Skipped entirely without a tunnel: there is nothing to download, and a
+# private deployment should not have to wait on a Cloudflare release page or
+# be warned about a binary it will never run.
 # ---------------------------------------------------------------------------
+if [ "$USE_TUNNEL" = 0 ]; then
+  if [ -n "${OTG_HOST:-}" ]; then
+    note_ok "Binding" "$OTG_HOST — no tunnel"
+  else
+    note_ok "Binding" "all interfaces — no tunnel"
+  fi
+  printf '\n  %sStarting server%s\n' "$DIM" "$RESET"
+  exec npx tsx server/index.ts
+fi
+
 CF_CMD=""
 if command -v cloudflared &>/dev/null; then
   CF_CMD="cloudflared"

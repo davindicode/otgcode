@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Express, Request } from "express";
 import { createProxyMiddleware, type RequestHandler } from "http-proxy-middleware";
-import { isRequestAuthenticated } from "./auth.js";
+import { requestUser } from "./auth.js";
 
 const BLOCKED_PORTS = new Set<number>();
 for (let p = 1; p <= 1023; p++) {
@@ -129,7 +129,7 @@ export function mountProxy(app: Express, httpServer: Server, otgPort: number): v
     const match = url.match(/^\/proxy\/(\d+)(\/.*)?$/);
     if (!match) return;
 
-    if (!isRequestAuthenticated(req.headers.cookie)) {
+    if (!requestUser(req.headers.cookie)) {
       socket.destroy();
       return;
     }

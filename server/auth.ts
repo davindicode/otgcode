@@ -1,12 +1,12 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 
-// OTG Code hands whoever reaches it a shell as the launching user, so the
-// optional access password is the only thing standing between a leaked tunnel
-// URL and that shell. Config lives outside the repo so it survives updates and
-// is never committed.
+// OTG Code hands whoever reaches it a shell as the launching user, so an
+// account is the only thing standing between a leaked tunnel URL and that
+// shell. Config lives outside the repo so it survives updates and is never
+// committed.
 const CONFIG_DIR = process.env.OTG_CONFIG_DIR || join(homedir(), ".otgcode");
 const CONFIG_FILE = join(CONFIG_DIR, "config.json");
 
@@ -26,57 +26,206 @@ export const MIN_PASSWORD_LENGTH = 6;
 const SCRYPT_KEYLEN = 64;
 const SALT_BYTES = 16;
 const SECRET_BYTES = 32;
+const USER_ID_BYTES = 8;
+
+/**
+ * What an account may do *to the app*, which is not the same as what it may do
+ * to the machine.
+ *
+ * Every account runs its terminals as the one OS user that launched the
+ * server, so both roles have that user's whole filesystem, its ssh keys and
+ * its signed-in CLI tokens. The role decides who can add and remove accounts;
+ * it is not a sandbox, and DOCS.md says so in those words.
+ */
+export type Role = "admin" | "user";
+
+export interface User {
+  /** Random and stable: a rename must not invalidate a live session. */
+  id: string;
+  name: string;
+  role: Role;
+  /** `scrypt:<saltHex>:<keyHex>` — never null, because an account is a login. */
+  passwordHash: string;
+  createdAt: number;
+}
 
 export interface AuthConfig {
-  passwordEnabled: boolean;
-  /** `scrypt:<saltHex>:<keyHex>`, or null when no password has ever been set. */
-  passwordHash: string | null;
+  users: User[];
   /**
-   * HMAC key for session tokens. Rotated on every password change and on
-   * disable, which invalidates every previously issued session.
+   * What this instance calls itself on the lock screen, for telling two of
+   * them apart.
+   *
+   * Three states, because all three are wanted. Absent means nobody has
+   * chosen, and the hostname is used. A string is that string. An empty string
+   * is a deliberate choice to show nothing at all, which matters because this
+   * is the one label rendered *before* anyone signs in — the OS username was
+   * removed from there precisely so a stranger with the URL is not handed an
+   * ssh target, and an admin who feels the same about the hostname can clear
+   * this.
+   */
+  instanceName?: string;
+  /**
+   * Root HMAC key for session tokens. Never rotated: each account's tokens are
+   * signed with a key derived from this *and* that account's password hash, so
+   * invalidation is per account rather than instance-wide. See `sessionKey`.
    */
   sessionSecret: string;
 }
 
-function defaultConfig(): AuthConfig {
-  return { passwordEnabled: false, passwordHash: null, sessionSecret: randomBytes(SECRET_BYTES).toString("hex") };
+/** 1–40 printable characters on one line, or "" to show nothing. */
+export function validateInstanceName(name: unknown): string | null {
+  if (typeof name !== "string") return "Name must be text";
+  if (name.length > 40) return "Name must be 40 characters or fewer";
+  // Control characters would land in the login page's markup and in log lines.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting them is the point
+  if (/[\x00-\x1f\x7f]/.test(name)) return "Name cannot contain control characters";
+  return null;
+}
+
+/**
+ * The name to show, resolving the absent case to the hostname.
+ *
+ * Deliberately not stored at first run: storing the hostname would make a
+ * later rename of the machine silently disagree with what the login screen
+ * says, and nobody would know which was which.
+ */
+export function instanceLabel(config: AuthConfig): string {
+  if (typeof config.instanceName === "string") return config.instanceName;
+  try {
+    return hostname();
+  } catch {
+    return "";
+  }
+}
+
+function emptyConfig(): AuthConfig {
+  return { users: [], sessionSecret: randomBytes(SECRET_BYTES).toString("hex") };
+}
+
+/** A stored user, or null if the entry is not one. */
+function readUser(raw: unknown): User | null {
+  const u = raw as Partial<User>;
+  if (!u || typeof u.id !== "string" || !u.id) return null;
+  if (typeof u.name !== "string" || !u.name) return null;
+  if (typeof u.passwordHash !== "string" || !u.passwordHash) return null;
+  return {
+    id: u.id,
+    name: u.name,
+    role: u.role === "admin" ? "admin" : "user",
+    passwordHash: u.passwordHash,
+    createdAt: typeof u.createdAt === "number" ? u.createdAt : 0,
+  };
 }
 
 let cached: AuthConfig | null = null;
+/** The file's mtime when the cache was filled; 0 when there was no file. */
+let cachedStamp = 0;
 
-export function loadConfig(): AuthConfig {
-  if (cached) return cached;
+/** Only for tests, which write a config file and then need it read again. */
+export function resetConfigCache(): void {
+  cached = null;
+  cachedStamp = 0;
+}
+
+/** The file's modification time, or 0 if it is not there to stat. */
+function stamp(): number {
   try {
-    if (existsSync(CONFIG_FILE)) {
-      const parsed = JSON.parse(readFileSync(CONFIG_FILE, "utf-8")) as Partial<AuthConfig>;
-      cached = {
-        passwordEnabled: parsed.passwordEnabled === true && typeof parsed.passwordHash === "string",
-        passwordHash: typeof parsed.passwordHash === "string" ? parsed.passwordHash : null,
-        sessionSecret:
-          typeof parsed.sessionSecret === "string" && parsed.sessionSecret.length >= 32
-            ? parsed.sessionSecret
-            : randomBytes(SECRET_BYTES).toString("hex"),
-      };
+    return statSync(CONFIG_FILE).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** Where the accounts live, for the CLI that may have to offer to delete it. */
+export function configFile(): string {
+  return CONFIG_FILE;
+}
+
+/**
+ * A config file that exists and cannot be used.
+ *
+ * Thrown rather than worked around, because every caller that is not the
+ * startup CLI must fail closed: there is no safe reading of "a login may or
+ * may not be required". One kind of error on purpose — what the file is
+ * missing changes the sentence in `detail` and nothing a caller does.
+ */
+export class ConfigError extends Error {
+  constructor(readonly detail: string) {
+    super(`Could not read ${CONFIG_FILE}: ${detail}`);
+    this.name = "ConfigError";
+  }
+}
+
+function fail(detail: string): never {
+  throw new ConfigError(detail);
+}
+
+/**
+ * The accounts, the instance label and the session secret.
+ *
+ * Cached against the file's mtime rather than for the life of the process,
+ * because this module exists more than once: `server/index.ts` imports it as
+ * Node ESM, while the React Router routes that need `requestUser` get it
+ * through the Vite SSR build, and each copy has its own module state. A cache
+ * that never looked at the file again meant that a password change — which
+ * moves that account's signing key, see `sessionKey` — left the other copy
+ * verifying against the hash it read first. The
+ * symptom was `/api/workspace` answering 401 to a session every other route
+ * accepted, which the client reads as an expiry and shows the lock screen
+ * for. `pnpm user password` on the host had the same effect on the running
+ * server.
+ *
+ * ponytail: mtime, so two writes inside the same millisecond from different
+ * processes would still be missed. Per-request `readFileSync` instead if that
+ * ever stops being theoretical.
+ */
+export function loadConfig(): AuthConfig {
+  const current = stamp();
+  if (cached && current === cachedStamp) return cached;
+  cachedStamp = current;
+  let parsed: Partial<AuthConfig>;
+  try {
+    if (!existsSync(CONFIG_FILE)) {
+      // No file at all is the genuine first run. Nothing is served from this
+      // state either: the startup CLI seeds an account before the port opens.
+      cached = emptyConfig();
       return cached;
     }
+    parsed = JSON.parse(readFileSync(CONFIG_FILE, "utf-8")) as Partial<AuthConfig>;
   } catch (err) {
     // Fail closed, loudly. This used to fall back to no password, which meant
     // a config file that existed but would not parse — truncated by a full
-    // disk, a power cut mid-write, a half-finished sync — silently turned the
-    // access password off and left the tunnel URL as the only thing in front
-    // of a shell. Nor did it look like anything was wrong: the file exists, so
-    // `isConfigured` stayed true and the app never asked for a password to be
-    // set either. There is no safe reading of "the password may or may not be
+    // disk, a power cut mid-write, a half-finished sync — silently turned
+    // authentication off and left the tunnel URL as the only thing in front of
+    // a shell. Nor did it look like anything was wrong: the file exists, so
+    // `isConfigured` stayed true and the app never asked for an account to be
+    // made either. There is no safe reading of "a login may or may not be
     // required", and this is the one file that decides.
-    throw new Error(
-      `Could not read ${CONFIG_FILE}: ${(err as Error).message}\n` +
-        "  Refusing to start: this file decides whether an access password is required.\n" +
-        "  Repair it, or delete it to start over (which asks about the password again).",
-    );
+    fail(`it cannot be parsed — ${(err as Error).message}`);
   }
-  // No file at all is the genuine first run, and `isConfigured` being false is
-  // what puts the password question on screen.
-  cached = defaultConfig();
+
+  // Refused rather than ignored, and that distinction is the whole point:
+  // ignoring it would leave `users` empty, an empty list means unconfigured,
+  // and unconfigured means the gate is inert — so a file this module cannot
+  // read would reopen a machine that had a login, with the tunnel already up.
+  // Refusing turns a silent unlocking into a message.
+  if (!Array.isArray(parsed.users)) fail("it holds no accounts.");
+
+  const users = parsed.users.map(readUser).filter((u): u is User => u !== null);
+  if (users.length !== parsed.users.length) fail("an account in it has no name, id or password.");
+
+  cached = {
+    users,
+    // Leniently, unlike everything else in this file: a bad label is not a
+    // reason to refuse to start, because it decides nothing about access.
+    ...(typeof parsed.instanceName === "string" && !validateInstanceName(parsed.instanceName)
+      ? { instanceName: parsed.instanceName }
+      : {}),
+    sessionSecret:
+      typeof parsed.sessionSecret === "string" && parsed.sessionSecret.length >= 32
+        ? parsed.sessionSecret
+        : randomBytes(SECRET_BYTES).toString("hex"),
+  };
   return cached;
 }
 
@@ -90,16 +239,9 @@ export function saveConfig(next: AuthConfig): void {
     // Best effort — Windows and some mounts don't support POSIX modes.
   }
   cached = next;
-}
-
-/** False on a fresh install: no choice about the password has been saved yet. */
-export function isConfigured(): boolean {
-  return existsSync(CONFIG_FILE);
-}
-
-export function isPasswordEnabled(): boolean {
-  const config = loadConfig();
-  return config.passwordEnabled && !!config.passwordHash;
+  // From the file just written, so the next read does not re-parse it — and,
+  // more to the point, so a copy that reads after this one does.
+  cachedStamp = stamp();
 }
 
 export function localUsername(): string {
@@ -108,6 +250,86 @@ export function localUsername(): string {
   } catch {
     return "unknown";
   }
+}
+
+// ---------------------------------------------------------------------------
+// Accounts
+// ---------------------------------------------------------------------------
+
+/** Names are matched case-insensitively, so `Dave` and `dave` are one account. */
+export function sameName(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+export function findUserByName(config: AuthConfig, name: string): User | undefined {
+  return config.users.find((u) => sameName(u.name, name));
+}
+
+export function findUserById(config: AuthConfig, id: string): User | undefined {
+  return config.users.find((u) => u.id === id);
+}
+
+/** Null when acceptable, otherwise the reason it was rejected. */
+export function validateUsername(name: unknown): string | null {
+  if (typeof name !== "string" || name.length === 0) return "Username is required";
+  if (!/^[a-z0-9][a-z0-9._-]{1,31}$/i.test(name)) {
+    return "Use 2–32 characters: letters, numbers, dot, dash or underscore, starting with a letter or number";
+  }
+  return null;
+}
+
+export function newUser(name: string, password: string, role: Role): User {
+  return {
+    id: randomBytes(USER_ID_BYTES).toString("hex"),
+    name,
+    role,
+    passwordHash: hashPassword(password),
+    createdAt: Date.now(),
+  };
+}
+
+/**
+ * Add an account to a config, or say why not.
+ *
+ * Shared by the CLI that seeds the first one and the admin UI that adds the
+ * rest, because every rule here is one both have to apply: the name has to be
+ * usable and unused, the password has to be long enough, and the first account
+ * on a host is an admin whatever was asked for — somebody has to be able to
+ * add the second.
+ *
+ * Returns a new config rather than mutating: the caller decides whether to
+ * save it, and `saveConfig` is the only thing that writes.
+ */
+export function addAccount(
+  config: AuthConfig,
+  name: unknown,
+  password: unknown,
+  role: Role = "user",
+): { error: string } | { config: AuthConfig; user: User } {
+  const badName = validateUsername(name);
+  if (badName) return { error: badName };
+  if (findUserByName(config, name as string)) return { error: "That username is taken" };
+  const badPassword = validatePassword(password);
+  if (badPassword) return { error: badPassword };
+
+  const user = newUser(name as string, password as string, config.users.length === 0 ? "admin" : role);
+  return { config: { ...config, users: [...config.users, user] }, user };
+}
+
+export function adminCount(config: AuthConfig): number {
+  return config.users.filter((u) => u.role === "admin").length;
+}
+
+/**
+ * Whether this change would leave nobody able to manage accounts.
+ *
+ * Checked for removal and for demotion both, because they arrive by different
+ * routes and the end state is the same: a config whose accounts can never be
+ * changed again without editing the file by hand.
+ */
+export function isLastAdmin(config: AuthConfig, userId: string): boolean {
+  const user = findUserById(config, userId);
+  return !!user && user.role === "admin" && adminCount(config) === 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,52 +366,81 @@ export function validatePassword(password: unknown): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Session tokens — stateless `<expiryMs>.<hmac>`, keyed by the rotating secret
+// Session tokens — stateless `<expiry>.<issued>.<userId>.<hmac>`
 // ---------------------------------------------------------------------------
 
 function sign(payload: string, secret: string): string {
   return createHmac("sha256", secret).update(payload).digest("base64url");
 }
 
-/**
- * `<expiresAt>.<issuedAt>.<hmac>`, signed over both times so neither can be
- * edited. The issue time is only there to be shown back to the user — "signed
- * in since" — and is covered by the signature because anything in a cookie is
- * attacker-supplied otherwise.
- */
-export function issueToken(secret: string, now = Date.now(), ttlMs = SESSION_TTL_MS): string {
-  const payload = `${now + ttlMs}.${now}`;
-  return `${payload}.${sign(payload, secret)}`;
+export interface Session {
+  expiresAt: number;
+  issuedAt: number;
+  userId: string;
 }
 
 /**
- * The session a token describes, or null if it is not one we issued, has been
- * tampered with, or has expired.
+ * The HMAC key one account's tokens are signed with.
  *
- * Exactly `<expiresAt>.<issuedAt>.<hmac>`. An older two-part token without an
- * issue time is refused rather than accepted with the time unknown: "signed in
- * — at some point" tells nobody anything, and the cost of the stricter rule is
- * one login, once.
+ * The instance secret bound to that account's current password hash, which is
+ * what makes a sign-out land on one account instead of all of them: changing a
+ * password changes the hash, so every token signed under the old one stops
+ * verifying — and nobody else's key moved. Removing an account needs nothing
+ * at all, since `readToken` has no user to derive a key from.
+ *
+ * It replaces rotating the instance secret, which was the cheap way to be sure
+ * a cookie stopped working and signed every other device out as the price. The
+ * same construction is what Django's session auth hash does.
  */
-export function readToken(
-  token: string | undefined | null,
-  secret: string,
-  now = Date.now(),
-): { expiresAt: number; issuedAt: number } | null {
+function sessionKey(config: AuthConfig, user: User): string {
+  return createHmac("sha256", config.sessionSecret).update(`${user.id}.${user.passwordHash}`).digest("base64url");
+}
+
+/**
+ * `<expiresAt>.<issuedAt>.<userId>.<hmac>`, signed over all three.
+ *
+ * The user id is in the token rather than looked up from a server-side session
+ * table because there is no table — the cookie is the session. It is covered
+ * by the signature for the obvious reason: without that, editing one character
+ * would be enough to become somebody else.
+ */
+export function issueToken(config: AuthConfig, user: User, now = Date.now(), ttlMs = SESSION_TTL_MS): string {
+  const payload = `${now + ttlMs}.${now}.${user.id}`;
+  return `${payload}.${sign(payload, sessionKey(config, user))}`;
+}
+
+/**
+ * The session a token describes, or null if it names nobody who still exists,
+ * was signed under a password that has since changed, has been tampered with,
+ * or has expired.
+ *
+ * The user is looked up before the signature is checked, because the key is
+ * derived from that user's password hash. A token for an account that is gone
+ * is refused here rather than by a separate existence check at each caller.
+ *
+ * Exactly four parts. A shorter token — an older shape, which named no user —
+ * is refused rather than accepted with the user unknown: the cost of the
+ * stricter rule is one login, once.
+ */
+export function readToken(config: AuthConfig, token: string | undefined | null, now = Date.now()): Session | null {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 3) return null;
+  if (parts.length !== 4) return null;
 
-  const [expiresAt, issuedAt, signature] = parts;
-  if (!signature || !/^\d+$/.test(expiresAt) || !/^\d+$/.test(issuedAt)) return null;
+  const [expiresAt, issuedAt, userId, signature] = parts;
+  if (!signature || !userId) return null;
+  if (!/^\d+$/.test(expiresAt) || !/^\d+$/.test(issuedAt)) return null;
 
-  const expected = Buffer.from(sign(`${expiresAt}.${issuedAt}`, secret));
+  const user = findUserById(config, userId);
+  if (!user) return null;
+
+  const expected = Buffer.from(sign(`${expiresAt}.${issuedAt}.${userId}`, sessionKey(config, user)));
   const actual = Buffer.from(signature);
   if (expected.length !== actual.length) return null;
   if (!timingSafeEqual(expected, actual)) return null;
 
   if (Number(expiresAt) <= now) return null;
-  return { expiresAt: Number(expiresAt), issuedAt: Number(issuedAt) };
+  return { expiresAt: Number(expiresAt), issuedAt: Number(issuedAt), userId };
 }
 
 // ---------------------------------------------------------------------------
@@ -230,18 +481,17 @@ export function clearedSessionCookie(): string {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-/** True when this request carries a session valid for the current secret. */
-export function isRequestAuthenticated(cookieHeader: string | undefined | null): boolean {
+/** The account this request is signed in as, or null. */
+export function requestUser(cookieHeader: string | undefined | null): User | null {
   const config = loadConfig();
-  if (!config.passwordEnabled || !config.passwordHash) return true;
-  return readToken(parseCookies(cookieHeader)[SESSION_COOKIE], config.sessionSecret) !== null;
+  const session = readToken(config, parseCookies(cookieHeader)[SESSION_COOKIE]);
+  return session ? (findUserById(config, session.userId) ?? null) : null;
 }
 
-/** When this request's session began, if it has one that says. */
-export function sessionStartedAt(cookieHeader: string | undefined | null): number | null {
+/** The session itself, for the parts of the UI that show when it began. */
+export function requestSession(cookieHeader: string | undefined | null): Session | null {
   const config = loadConfig();
-  if (!config.passwordEnabled || !config.passwordHash) return null;
-  return readToken(parseCookies(cookieHeader)[SESSION_COOKIE], config.sessionSecret)?.issuedAt ?? null;
+  return readToken(config, parseCookies(cookieHeader)[SESSION_COOKIE]);
 }
 
 // ---------------------------------------------------------------------------

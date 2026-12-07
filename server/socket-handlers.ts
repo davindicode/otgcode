@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import type { Server, Socket } from "socket.io";
-import { createPty, killPty, reattachPty, releasePty, resizePty, writePty } from "./pty-manager.js";
+import { requestUser } from "./auth.js";
+import { createPty, killPty, ptyKey, reattachPty, releasePty, resizePty, writePty } from "./pty-manager.js";
 
 interface CreateTerminal {
   sessionId: string;
@@ -45,9 +46,20 @@ function tmuxArgs(name: string, id?: string): string[] {
 
 export function registerSocketHandlers(io: Server): void {
   io.on("connection", (socket: Socket) => {
-    console.log(`Client connected: ${socket.id}`);
+    // Past `gateSocketIO`, so the cookie names an account that exists. Read
+    // once here rather than per event: the socket is the session, and a
+    // mid-connection change of identity is not a thing that can happen.
+    const user = requestUser(socket.handshake.headers.cookie);
+    if (!user) {
+      socket.disconnect(true);
+      return;
+    }
+    console.log(`Client connected: ${socket.id} (${user.name})`);
 
-    // Track sessions owned by this socket for cleanup
+    /** This account's own name for one of its tabs. */
+    const key = (sessionId: string) => ptyKey(user.id, sessionId);
+
+    // Track keys owned by this socket for cleanup
     const ownedSessions = new Set<string>();
 
     socket.on("create_terminal", (data: CreateTerminal) => {
@@ -57,7 +69,7 @@ export function registerSocketHandlers(io: Server): void {
       );
       if (!sessionId) return;
 
-      ownedSessions.add(sessionId);
+      ownedSessions.add(key(sessionId));
 
       // A tmux tab runs tmux as its process rather than a shell that then
       // attaches. `new -A` attaches if the session exists and creates it
@@ -68,7 +80,7 @@ export function registerSocketHandlers(io: Server): void {
       const onData = (output: string) => socket.emit("terminal_output", { sessionId, data: output });
       const onExit = (exitCode: number) => {
         socket.emit("terminal_closed", { sessionId, exitCode });
-        ownedSessions.delete(sessionId);
+        ownedSessions.delete(key(sessionId));
       };
 
       // A pty whose socket dropped is still running, for a minute. This is the
@@ -76,7 +88,7 @@ export function registerSocketHandlers(io: Server): void {
       // along with whatever it said in the meantime, rather than a new shell
       // beside a build that is still going. An empty string is a reattach of
       // something that stayed quiet, so the test is against null.
-      const pending = reattachPty(sessionId, socket.id, { onData, onExit });
+      const pending = reattachPty(key(sessionId), socket.id, { onData, onExit });
       if (pending !== null) {
         console.log(`create_terminal: ${sessionId} reattached (${pending.length} chars held)`);
         // Said before the held output, so the client knows not to reset the
@@ -86,7 +98,7 @@ export function registerSocketHandlers(io: Server): void {
         return;
       }
 
-      createPty(sessionId, socket.id, {
+      createPty(key(sessionId), socket.id, {
         ...tmux,
         cwd,
         // tmux holds the session itself, so this pty is a client and not the
@@ -108,7 +120,7 @@ export function registerSocketHandlers(io: Server): void {
 
     socket.on("terminal_input", (data: { sessionId: string; data: string }) => {
       if (data.sessionId && data.data) {
-        writePty(data.sessionId, socket.id, data.data);
+        writePty(key(data.sessionId), socket.id, data.data);
       }
     });
 
@@ -119,19 +131,19 @@ export function registerSocketHandlers(io: Server): void {
       // went wrong, and guessing a replacement would resize the pty to
       // something the pane never was.
       if (!data.sessionId || !cols || !rows) return;
-      resizePty(data.sessionId, socket.id, cols, rows);
+      resizePty(key(data.sessionId), socket.id, cols, rows);
     });
 
     socket.on("close_terminal", (data: { sessionId: string }) => {
       if (data.sessionId) {
-        killPty(data.sessionId, socket.id);
-        ownedSessions.delete(data.sessionId);
+        killPty(key(data.sessionId), socket.id);
+        ownedSessions.delete(key(data.sessionId));
       }
     });
 
     socket.on("disconnect", () => {
       console.log(`Client disconnected: ${socket.id}`);
-      for (const sessionId of ownedSessions) {
+      for (const ptyId of ownedSessions) {
         // A dropped connection is usually about to come back, and taking the
         // shell with it meant a walk past a dead spot killed whatever was
         // running — so an ephemeral pty is held for a grace period rather than
@@ -140,7 +152,7 @@ export function registerSocketHandlers(io: Server): void {
         //
         // Still by owner: a reconnect may already have taken this id over with
         // a new socket, and a late disconnect must not touch that.
-        releasePty(sessionId, socket.id);
+        releasePty(ptyId, socket.id);
       }
       ownedSessions.clear();
     });

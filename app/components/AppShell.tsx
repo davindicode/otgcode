@@ -10,9 +10,8 @@ import { useWorkspaceStore } from "~/stores/workspaceStore";
 import ConnectionGate from "./ConnectionGate";
 import FilesPage from "./files/FilesPage";
 import Header from "./Header";
+import LoginGate from "./LoginGate";
 import PaneDivider from "./PaneDivider";
-import PasswordGate from "./PasswordGate";
-import PasswordSetup from "./PasswordSetup";
 import SessionGate from "./SessionGate";
 import TabBar from "./TabBar";
 import Toaster from "./Toaster";
@@ -76,8 +75,7 @@ export default function AppShell() {
   const socketConnected = useTerminalStore((s) => s.socketConnected);
   const initSocket = useTerminalStore((s) => s.initSocket);
   const authLoaded = useAuthStore((s) => s.loaded);
-  const locked = useAuthStore((s) => s.enabled && !s.authenticated);
-  const configured = useAuthStore((s) => s.configured);
+  const locked = useAuthStore((s) => !s.authenticated);
   const refreshAuth = useAuthStore((s) => s.refresh);
   const hydrateWorkspace = useWorkspaceStore((s) => s.hydrate);
   const [workspaceReady, setWorkspaceReady] = useState(false);
@@ -188,8 +186,9 @@ export default function AppShell() {
     );
   }
 
-  if (locked) return <PasswordGate />;
-  if (!configured) return <PasswordSetup />;
+  // No unconfigured branch: the server will not listen without an account, so
+  // a reachable app always has one to sign in to.
+  if (locked) return <LoginGate />;
 
   const usable = socketConnected && sessionStatus === "ok";
 

@@ -74,6 +74,22 @@ const BUFFER_CHARS = 256 * 1024;
  * back to the plain cut, and tmux — the reason persistent sessions exist —
  * repaints the whole screen on attach regardless.
  */
+/**
+ * The key a pty is stored under.
+ *
+ * Session ids come from the client — they are tab ids out of the workspace
+ * file — so on their own they are not a namespace. With two accounts signed in
+ * at once, one could send the other's session id to `create_terminal` and
+ * `reattachPty` would hand back that live shell along with everything it
+ * buffered while detached. The account id in front is what makes a session id
+ * mean "mine": it is supplied by the server from a signed cookie, never by the
+ * caller, so no session id a client can invent reaches another account's
+ * prefix.
+ */
+export function ptyKey(userId: string, sessionId: string): string {
+  return `${userId}\u0000${sessionId}`;
+}
+
 export function trimHeld(held: string): string {
   if (held.length <= BUFFER_CHARS) return held;
   const cut = held.length - BUFFER_CHARS;

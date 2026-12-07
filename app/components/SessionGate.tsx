@@ -45,6 +45,7 @@ export default function SessionGate() {
   const lastCheck = usePresenceStore((s) => s.lastCheck);
   const retryNow = useTerminalStore((s) => s.retryNow);
   const refreshAuth = useAuthStore((s) => s.refresh);
+  const logout = useAuthStore((s) => s.logout);
 
   /**
    * The `lastCheck` the current tap was made against, wrapped so that checking
@@ -97,7 +98,7 @@ export default function SessionGate() {
         <p className="text-[12px] leading-relaxed text-ink-dim">
           {displaced
             ? "Another device connected and took the session. Only one has it at a time."
-            : "Sign out on the other device, close its tab, or let its session expire."}
+            : "Sign out on the other device, close its tab, or let its session expire. Or sign in as someone else."}
           {!displaced && since && <span className="text-ink-faint"> Connected {ago(since)}.</span>}
         </p>
 
@@ -116,6 +117,20 @@ export default function SessionGate() {
             className="relief-accent shrink-0 rounded-control px-3 py-1.5 text-[12px] text-white disabled:opacity-60"
           >
             {checking ? "Checking…" : "Check now"}
+          </button>
+          {/* The way out. The lock is per account, so the device holding this
+              one is no obstacle to signing in as another — and without this
+              the only ways off this screen were the other device giving up or
+              clearing the cookie by hand. Signing out rather than just showing
+              the login form: the session that got here is a real one, and
+              leaving it behind the form would hand the app back on a reload. */}
+          <button
+            type="button"
+            onClick={logout}
+            disabled={checking}
+            className="shrink-0 rounded-control border border-line px-3 py-1.5 text-[12px] text-ink-muted transition-colors hover:text-ink disabled:opacity-60"
+          >
+            Back to login
           </button>
           {checking ? (
             <span className="spinner spinner-sm" aria-hidden="true" />

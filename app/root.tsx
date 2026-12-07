@@ -8,10 +8,20 @@ const AppShell = lazy(() => import("./components/AppShell"));
 
 // The theme is resolved on the server and rendered into <html>, so the first
 // paint is already correct — no flash of the wrong theme, and no dependence on
-// browser storage.
-export async function loader() {
-  const { loadWorkspace } = await import("~/lib/workspace.server");
-  return { theme: loadWorkspace().theme };
+// browser storage. It is the signed-in account's theme: it lives in that
+// account's workspace, so it follows the person to any device they sign in on
+// rather than being a setting of whichever browser they happened to use.
+//
+// The lock screen gets the default, because there is nobody to have a
+// preference yet.
+export async function loader({ request }: Route.LoaderArgs) {
+  const [{ requestUser }, { loadWorkspace }, { defaultWorkspace }] = await Promise.all([
+    import("../server/auth"),
+    import("~/lib/workspace.server"),
+    import("~/lib/workspace.shared"),
+  ]);
+  const user = requestUser(request.headers.get("cookie"));
+  return { theme: user ? loadWorkspace(user.id).theme : defaultWorkspace().theme };
 }
 
 export const links: Route.LinksFunction = () => [
