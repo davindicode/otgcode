@@ -224,12 +224,26 @@ anyway.
 Reads are refused. A program asking the terminal what is *already* on your
 clipboard gets no answer: the host sits on the far side of a tunnel.
 
-Inside tmux it goes through with tmux's default `set-clipboard external`, which
-forwards an application's sequence outward; `set -s set-clipboard on` also
-files a copy in a tmux buffer. If a CLI copies by shelling out to `xclip`,
-`pbcopy` or `wl-copy` instead, that writes to the host and there is nothing in
-the terminal for the browser to catch — selecting the text by hand is still the
-way across.
+**Inside a tmux tab, a CLI's own sequence needs one tmux setting.** tmux is the
+terminal the program is writing to, and it keeps the sequence to itself unless
+you tell it otherwise — measured, against its default of `external`:
+
+```tmux
+# ~/.tmux.conf
+set -s set-clipboard on
+```
+
+A CLI that copies by shelling out to `pbcopy`, `xclip`, `xsel` or `wl-copy`
+needs none of that and works in a tmux tab as it is. Those four names are on `PATH` inside OTG Code's terminals —
+and only there, never in your ssh sessions or anything the host runs on its
+own — resolving to a script that writes the escape sequence instead. It
+shadows the real tool on purpose: on a headless host there is nothing to
+shadow and the copy used to fail, while on macOS `pbcopy` succeeded into a
+clipboard nobody is sitting in front of, which is worse for being silent.
+Inside tmux it asks tmux to do the sending, which tmux does whatever
+`set-clipboard` says. Reading is refused the same way it is for the sequence —
+`pbpaste`, `xclip -o` and friends say so and exit non-zero rather than
+answering with nothing.
 
 ### Text goes in as a paste, not as keystrokes
 
