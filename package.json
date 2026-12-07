@@ -1,6 +1,6 @@
 {
   "name": "otgcode",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "author": "David Liu (davindicode)",
@@ -26,8 +26,8 @@
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
-    "@react-router/express": "^7.18.4",
-    "@react-router/node": "7.18.4",
+    "@react-router/express": "^7.18.7",
+    "@react-router/node": "7.18.7",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/xterm": "^6.0.0",
@@ -36,7 +36,7 @@
     "dompurify": "^3.5.0",
     "dotenv": "^17.4.2",
     "express": "^5.3.0",
-    "http-proxy-middleware": "^3.0.7",
+    "http-proxy-middleware": "^3.0.11",
     "isbot": "^5.2.5",
     "katex": "^0.18.10",
     "marked": "^17.0.6",
@@ -46,14 +46,14 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-pdf": "^10.5.0",
-    "react-router": "7.18.4",
+    "react-router": "7.18.7",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.0",
-    "@react-router/dev": "7.18.4",
+    "@react-router/dev": "7.18.7",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
@@ -82,8 +82,8 @@
     ],
     "comment": "Version-scoped overrides bump only the vulnerable major of transitive deps to a patched release, leaving other resolved majors (e.g. path-to-regexp@0.1.x, used by other tooling) untouched. minimatch@10 is replaced by 11 rather than a patched 10: the amplification fix (GHSA-g3hv-75wg-m249) landed in 11.0.1 and 10.x has no patched release, while its only consumer here is readdir-glob under archiver, which asks for ^10.2.2 and uses the Minimatch class that 11 still exports. The patterns are ours — server/zip.ts names paths, it does not take a glob from the client — so this closes an advisory rather than a reachable hole.",
     "overrides": {
-      "dompurify@3": "^3.4.11",
-      "ws@8": "^8.21.0",
+      "dompurify@3": "^3.5.0",
+      "ws@8": "^8.23.1",
       "qs@6": "^6.16.0",
       "path-to-regexp@8": "^8.4.0",
       "picomatch@2": "^2.3.2",
@@ -92,7 +92,9 @@
       "postcss@8": "^8.5.23",
       "@babel/core@7": "^7.29.6",
       "undici@8": "^8.12.2",
-      "minimatch@10": "^11.0.1"
+      "minimatch@10": "^11.0.10",
+      "engine.io@6": "^6.6.13",
+      "tar@7": "^8.1.3"
     }
   }
 }
