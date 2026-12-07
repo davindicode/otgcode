@@ -8,6 +8,7 @@ import { dim, localAddresses } from "./cli.js";
 import { mountCwdRoute } from "./cwd.js";
 import { gatePresence } from "./presence.js";
 import { mountProxy } from "./proxy.js";
+import { securityHeaders } from "./security-headers.js";
 import { registerSocketHandlers } from "./socket-handlers.js";
 import { startTunnel, stopTunnel } from "./tunnel.js";
 import { mountUploadRoutes } from "./uploads.js";
@@ -40,6 +41,9 @@ async function main() {
   // (uploads, zip download, proxy, React Router) so nothing is reachable while
   // the app is locked, and ahead of the auth router so that changing the
   // password still requires a valid session once one is set.
+  // Before the gate: a locked app still serves the login screen, and that page
+  // wants the same policy as every other one.
+  app.use(securityHeaders);
   app.use(authGate);
   // Every /api response is a snapshot of the filesystem or the live host, so a
   // reused one is wrong by definition. None of them said so: no Cache-Control,

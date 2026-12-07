@@ -4,6 +4,7 @@ import LocalhostPopup from "./browser/LocalhostPopup";
 import SettingsModal from "./SettingsModal";
 
 declare const __APP_VERSION__: string;
+declare const __APP_BUILD__: string;
 
 type Panel = "info" | "account" | "settings" | "localhost";
 
@@ -104,6 +105,15 @@ function SystemInfoPopup({ onClose }: { onClose: () => void }) {
           <span className="text-ink-faint shrink-0">OTG Code version</span>
           <span className="text-right font-mono text-ink-muted">v{__APP_VERSION__}</span>
         </div>
+        {/* Only when it says something the row above does not. On a release the
+            two are the same string, and between releases this is the one that
+            identifies the build — see `describeBuild` in vite.config.ts. */}
+        {__APP_BUILD__ && __APP_BUILD__ !== `v${__APP_VERSION__}` && (
+          <div className="flex justify-between gap-2 text-[11px]">
+            <span className="text-ink-faint shrink-0">build</span>
+            <span className="text-right font-mono text-ink-muted">{__APP_BUILD__}</span>
+          </div>
+        )}
         <div className="flex justify-between gap-2 text-[11px]">
           <span className="text-ink-faint shrink-0">connection latency</span>
           <span

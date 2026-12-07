@@ -41,6 +41,12 @@ export default function ConfirmDialog({
   // overlay that dismisses on a mousedown outside its own panel — as a child,
   // this dialog would be "outside", and that mousedown would unmount it before
   // the click on Confirm ever landed.
+  //
+  // That holds for a listener on `document`, which is what most of those
+  // overlays use. It does not hold for a React `onMouseDown` on an ancestor:
+  // React events bubble up the component tree, so being in `document.body`
+  // changes nothing and the dialog is still "outside" the panel. Render this
+  // beside such a handler, never inside it.
   return createPortal(
     <div className="scrim fixed inset-0 z-[200] flex items-center justify-center" onClick={onCancel}>
       <div

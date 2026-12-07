@@ -37,7 +37,16 @@ vi.mock("node-pty", () => ({
   }),
 }));
 
-import { createPty, getSessionIds, killPty, reattachPty, releasePty, resizePty, writePty } from "./pty-manager";
+import {
+  createPty,
+  getSessionIds,
+  killPty,
+  reattachPty,
+  releasePty,
+  resizePty,
+  trimHeld,
+  writePty,
+} from "./pty-manager";
 
 afterEach(() => {
   for (const sessionId of getSessionIds()) killPty(sessionId);
@@ -226,5 +235,38 @@ describe("a pty that manages its own persistence", () => {
 
     expect(releasePty("terminal-1", "old-socket")).toBe(true);
     expect(spawned[0].kill).not.toHaveBeenCalled();
+  });
+});
+
+describe("what a detached session holds", () => {
+  const CHARS = 256 * 1024;
+
+  it("keeps everything while it is under the bound", () => {
+    const held = "a".repeat(CHARS);
+    expect(trimHeld(held)).toBe(held);
+  });
+
+  it("resumes on a line boundary rather than inside an escape sequence", () => {
+    // Arranged so the arithmetic cut lands two characters into `\x1b[31m`: the
+    // bound is measured from the end, so the sequence has to sit exactly that
+    // far from it. A terminal handed the remains — `31mred` — prints the
+    // parameters as text, and a severed OSC can eat the rest of the replay.
+    const pad = "a".repeat(10);
+    const esc = "\x1b[31m";
+    const held = `${pad}${esc}red\n${"x".repeat(CHARS - 8)}\n`;
+    expect(held.length - CHARS).toBe(pad.length + 2);
+
+    const kept = trimHeld(held);
+
+    expect(kept.startsWith("31mred")).toBe(false);
+    expect(kept.startsWith("x")).toBe(true);
+    expect(kept).not.toContain("\x1b");
+  });
+
+  it("falls back to the plain cut when there is no newline to cut on", () => {
+    // A full-screen TUI can fill the bound without one. tmux repaints on
+    // attach anyway, which is what persistent sessions are for.
+    const held = "a".repeat(CHARS + 10);
+    expect(trimHeld(held)).toBe("a".repeat(CHARS));
   });
 });

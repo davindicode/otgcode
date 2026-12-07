@@ -11,6 +11,38 @@ function getTmuxVersion(): string | null {
   }
 }
 
+/** tmux puts the useful part on stderr: "duplicate session: foo". */
+function tmuxStderr(err: unknown): string {
+  const raw = (err as { stderr?: Buffer | string })?.stderr;
+  return (typeof raw === "string" ? raw : raw?.toString() || "").trim();
+}
+
+function tmuxFailure(err: unknown, fallback: string): string {
+  const stderr = tmuxStderr(err);
+  if (/duplicate session/i.test(stderr)) return "A session with that name already exists";
+  // tmux says "can't find window" for a missing window and "can't find
+  // session" for a missing session; without this the first reads as the second.
+  if (/window/i.test(stderr)) return fallback;
+  if (/(can't find|no such|not found)/i.test(stderr)) return "That session no longer exists";
+  // tmux's own wording beats a generic sentence when we have it.
+  return stderr.replace(/^\w+:\s*/, "") || fallback;
+}
+
+/**
+ * Whether a failed `list-sessions` means there is nothing to list.
+ *
+ * tmux exits non-zero for an empty host, which is the ordinary first-run case:
+ * 3.6 says `error connecting to <socket> (No such file or directory)`, older
+ * ones `no server running on <socket>`. Everything else — a socket we cannot
+ * read, a server from a different tmux after an upgrade — is a host with
+ * sessions on it that we failed to see, and answering `[]` to that told the
+ * picker to offer to create one beside sessions it was hiding.
+ */
+function meansNoSessions(err: unknown): boolean {
+  const stderr = tmuxStderr(err).toLowerCase();
+  return /no server running|error connecting to|no such file or directory/.test(stderr);
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
   const version = getTmuxVersion();
 
@@ -35,8 +67,9 @@ export async function loader({ request }: Route.LoaderArgs) {
     });
 
     return Response.json({ sessions, version });
-  } catch {
-    return Response.json({ sessions: [], version });
+  } catch (err) {
+    if (meansNoSessions(err)) return Response.json({ sessions: [], version });
+    return Response.json({ error: tmuxFailure(err, "Could not list tmux sessions"), version }, { status: 500 });
   }
 }
 
@@ -49,23 +82,6 @@ const SESSION_NAME = /^[\w.@-]{1,64}$/;
  */
 function tmuxName(raw: string): string {
   return raw.replace(/[.:]/g, "_");
-}
-
-/** tmux puts the useful part on stderr: "duplicate session: foo". */
-function tmuxStderr(err: unknown): string {
-  const raw = (err as { stderr?: Buffer | string })?.stderr;
-  return (typeof raw === "string" ? raw : raw?.toString() || "").trim();
-}
-
-function tmuxFailure(err: unknown, fallback: string): string {
-  const stderr = tmuxStderr(err);
-  if (/duplicate session/i.test(stderr)) return "A session with that name already exists";
-  // tmux says "can't find window" for a missing window and "can't find
-  // session" for a missing session; without this the first reads as the second.
-  if (/window/i.test(stderr)) return fallback;
-  if (/(can't find|no such|not found)/i.test(stderr)) return "That session no longer exists";
-  // tmux's own wording beats a generic sentence when we have it.
-  return stderr.replace(/^\w+:\s*/, "") || fallback;
 }
 
 /**

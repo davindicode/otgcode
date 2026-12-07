@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLI_VENDORS, CODE_COMMON_KEYS, ctrl } from "./cliKeys";
+import { CLI_VENDORS, CODE_COMMON_KEYS, CODE_NAV_KEYS, ctrl, GIT_PAGER_KEYS } from "./cliKeys";
 
 const all = CLI_VENDORS.flatMap((v) => v.keys).concat(CODE_COMMON_KEYS);
 
@@ -66,5 +66,37 @@ describe("CLI key sets", () => {
         expect(cmd.command, cmd.label).not.toMatch(/[\r\n]/);
       }
     }
+  });
+});
+
+describe("the keys shared by every program keyboard", () => {
+  it("resolves every label to a real sequence rather than to its own name", () => {
+    // `comboSequence` looks these up by label and falls through to sending the
+    // label as text when it does not recognise one. So a set written with
+    // "Escape" instead of "Esc" would type the word "escape" into the prompt,
+    // and nothing else here would notice. This is that check.
+    for (const key of CODE_NAV_KEYS) {
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: a control sequence is the point
+      expect(key.key, key.label).toMatch(/^[\x00-\x1f\x7f]/);
+      expect(key.key.toLowerCase(), key.label).not.toBe(key.label.toLowerCase());
+    }
+  });
+
+  it("can stop a generation and leave a prompt", () => {
+    // Esc is how all three CLIs interrupt. Only `Esc Esc` used to be on the
+    // row, which is rewind in Claude and edit-previous in Codex — so the key
+    // for "stop" also did something else.
+    const esc = CODE_NAV_KEYS.find((k) => k.label === "Esc");
+    expect(esc?.key).toBe("\x1b");
+    expect(CODE_NAV_KEYS.find((k) => k.label === "Enter")?.key).toBe("\r");
+    // Shift+Tab is in the Claude and Codex sets, so the plain form has to be
+    // pressable too — it is completion in all three and in the shell.
+    expect(CODE_NAV_KEYS.find((k) => k.label === "Tab")?.key).toBe("\t");
+  });
+
+  it("gives git a way out of the pager it opens by default", () => {
+    // `git log` and `git diff` both page, and the git keyboard had no keys at
+    // all — only command chips — so there was no way to close one.
+    expect(GIT_PAGER_KEYS.map((k) => k.key)).toContain("q");
   });
 });

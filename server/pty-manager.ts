@@ -59,6 +59,28 @@ const GRACE_MS = 60_000;
  */
 const BUFFER_CHARS = 256 * 1024;
 
+/**
+ * What a detached session holds, bounded, cut where a terminal can resume.
+ *
+ * Not `slice(length - BUFFER_CHARS)`: that index is wherever the arithmetic
+ * lands, and landing inside an escape sequence hands the reattaching terminal
+ * a severed one — a bare `\x1b[` swallows the text after it as parameters, and
+ * a half-finished OSC can eat the rest of the replay. No control sequence
+ * contains a newline, so the byte after one is always somewhere a terminal can
+ * start reading. Trimming to it drops a little more than the bound asks for,
+ * which is the right direction to be wrong in.
+ *
+ * A full-screen TUI can produce 256KB with no newline in it at all; that falls
+ * back to the plain cut, and tmux — the reason persistent sessions exist —
+ * repaints the whole screen on attach regardless.
+ */
+export function trimHeld(held: string): string {
+  if (held.length <= BUFFER_CHARS) return held;
+  const cut = held.length - BUFFER_CHARS;
+  const nl = held.indexOf("\n", cut);
+  return held.slice(nl === -1 ? cut : nl + 1);
+}
+
 const sessions = new Map<string, PtySession>();
 
 export function createPty(
@@ -114,8 +136,7 @@ export function createPty(
   proc.onData((data) => {
     if (sessions.get(sessionId) !== session) return;
     if (session.detached) {
-      const held = session.detached.buffer + data;
-      session.detached.buffer = held.length > BUFFER_CHARS ? held.slice(held.length - BUFFER_CHARS) : held;
+      session.detached.buffer = trimHeld(session.detached.buffer + data);
       return;
     }
     session.onData(data);

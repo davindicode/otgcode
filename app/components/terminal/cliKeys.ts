@@ -7,6 +7,8 @@
  * someone pressing every button in a shell.
  */
 
+import { comboSequence } from "./combos";
+
 export interface QuickKey {
   label: string;
   key: string;
@@ -37,6 +39,48 @@ const OC = ctrl("x");
 
 /** Claude Code uses the same prefix for a handful of its bindings. */
 const CC = ctrl("x");
+
+/**
+ * The keys no program's keyboard can do without.
+ *
+ * Shown ahead of whatever is specific to the program, for both the coding CLIs
+ * and git, because these are what a hand reaches for first: read the question,
+ * move, confirm — or get out.
+ *
+ * Esc is the one that was missing. It is how you stop a generation in all
+ * three CLIs, and how you leave a pager or a prompt; only `Esc Esc` was on the
+ * row, and that is a different action — rewind in Claude, edit-previous in
+ * Codex — so trying to stop with it also opened something. Tab is here for the
+ * same reason in reverse: the CLI sets offered Shift+Tab while the plain form
+ * of that key, which is completion, could not be pressed.
+ *
+ * Sequences come from the nav set rather than being respelled here, so DEL vs
+ * BS and `CSI A` vs `SS3 A` are decided in one place. That lookup is by label,
+ * and an unrecognised one falls through to sending the label as text — which
+ * is why `cliKeys.test.ts` checks every one of these resolves.
+ */
+export const CODE_NAV_KEYS: QuickKey[] = [
+  { label: "Enter", title: "Enter / confirm" },
+  { label: "Esc", title: "Escape — stop generating, or leave a prompt or pager" },
+  { label: "Tab", title: "Tab / complete" },
+  { label: "Bksp", title: "Backspace" },
+  { label: "↑", title: "Up — previous option" },
+  { label: "↓", title: "Down — next option" },
+  { label: "←", title: "Left" },
+  { label: "→", title: "Right" },
+].map((k) => ({ ...k, key: comboSequence(k.label, "none") }));
+
+/**
+ * What git needs beyond the shared keys.
+ *
+ * git pages by default — `log` and `diff` both open the pager unless it is
+ * configured away — and the git keyboard used to be command chips and nothing
+ * else, so there was no way to leave one. The arrows above scroll it; this
+ * closes it.
+ */
+export const GIT_PAGER_KEYS: QuickKey[] = [
+  { label: "q", key: "q", title: "Leave the pager — git log and diff page by default" },
+];
 
 // Keys every coding CLI shares, shown with that CLI's own.
 export const CODE_COMMON_KEYS: QuickKey[] = [

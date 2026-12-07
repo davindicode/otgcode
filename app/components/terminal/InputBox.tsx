@@ -9,7 +9,7 @@ import { useTerminalStore } from "~/stores/terminalStore";
 import { showToast } from "~/stores/toastStore";
 import { useWorkspaceStore } from "~/stores/workspaceStore";
 import CommandChips, { type Chip } from "./CommandChips";
-import { CLI_VENDORS, CODE_COMMON_KEYS, type QuickKey } from "./cliKeys";
+import { CLI_VENDORS, CODE_COMMON_KEYS, CODE_NAV_KEYS, GIT_PAGER_KEYS, type QuickKey } from "./cliKeys";
 import {
   COMBO_MODES,
   COMBO_SETS,
@@ -49,22 +49,6 @@ const TERMINAL_GROUPS: QuickKeyGroup[] = [
   },
 ];
 
-/**
- * Answering a coding CLI: its multiple-choice prompts are an arrow-key list,
- * and taking back a typo is Bksp. Both sit next to Enter because all three are
- * one interaction — read the question, move, confirm.
- *
- * Sequences come from the nav set rather than being respelled here, so DEL vs
- * BS and `CSI A` vs `SS3 A` are decided in one place.
- */
-const CODE_NAV_KEYS: QuickKey[] = [
-  { label: "Bksp", title: "Backspace" },
-  { label: "↑", title: "Up — previous option" },
-  { label: "↓", title: "Down — next option" },
-  { label: "←", title: "Left" },
-  { label: "→", title: "Right" },
-].map((k) => ({ ...k, key: comboSequence(k.label, "none") }));
-
 // Git quick action commands
 const GIT_QUICK_CMDS: { label: string; title: string; command: string }[] = [
   { label: "status", title: "git status", command: "git status\n" },
@@ -97,6 +81,16 @@ const TMUX_GENERAL_KEYS: QuickKey[] = [
   // the selection under vi. `q` in the scroll group leaves it either way.
   { label: "Esc", key: "\x1b", title: "Leave a tmux list or prompt" },
   { label: "Enter", key: "\r", title: "Confirm" },
+  /**
+   * Yes, for the `(y/n)` that tmux puts in front of anything it cannot undo.
+   *
+   * Up here rather than beside a kill because the two kills are in different
+   * groups and the answer is the same for both — the reason Esc is up here. It
+   * has to be `y`: tmux's `confirm-before` takes that key and reads Enter as
+   * no, so the row offered no way through its own prompt and both kill keys
+   * did nothing at all.
+   */
+  { label: "y", key: "y", title: "Answer yes to a tmux (y/n) prompt" },
 ];
 
 // Grouped by what each control acts on, one group shown at a time.
@@ -109,7 +103,7 @@ const TMUX_GROUPS: { label: string; keys: QuickKey[] }[] = [
       { label: "p prev", key: "\x02p", title: "Previous window" },
       { label: "l last", key: "\x02l", title: "Last window used" },
       { label: ", rename", key: "\x02,", title: "Rename this window" },
-      { label: "& kill", key: "\x02&", title: "Kill this window" },
+      { label: "& kill", key: "\x02&", title: "Kill this window — asks first, answer y" },
       { label: "w list", key: "\x02w", title: "List windows — Esc to leave" },
     ],
   },
@@ -126,10 +120,9 @@ const TMUX_GROUPS: { label: string; keys: QuickKey[] }[] = [
       { label: "↓", key: "\x02\x1b[B", title: "Select the pane below" },
       { label: "o next", key: "\x02o", title: "Next pane in order" },
       { label: "; last", key: "\x02;", title: "Last pane used" },
-      { label: "q nums", key: "\x02q", title: "Show pane numbers — type one to select it" },
       { label: "space", key: "\x02 ", title: "Next layout" },
       { label: "z zoom", key: "\x02z", title: "Toggle zoom on this pane" },
-      { label: "x kill", key: "\x02x", title: "Kill this pane" },
+      { label: "x kill", key: "\x02x", title: "Kill this pane — asks first, answer y" },
     ],
   },
   /**
@@ -158,6 +151,15 @@ const TMUX_GROUPS: { label: string; keys: QuickKey[] }[] = [
    * What is left of copy mode once scrolling has its own group: finding a line
    * and pasting one back.
    *
+   * `find`, not `copy`, because no key here can copy and none can be added.
+   * Selecting and copying are the two things tmux binds with nothing in common
+   * between the tables — `C-Space` then `M-w` under emacs, `Space` then `Enter`
+   * under vi, and emacs reads that `Space` as page-down — so a button would do
+   * one of two different things depending on a setting nobody here can see.
+   * What does copy in both is a drag: `MouseDragEnd1Pane` is
+   * `copy-pipe-and-cancel` in each table, so selecting with a finger is the
+   * mode-independent way and the group is named for the half that is keys.
+   *
    * `n` and `N` walk the matches in either key table. The prompt that starts a
    * search does not — `/` and `?` are vi's, and `mode-keys emacs` puts it on
    * Ctrl+R — so both are offered and each says which it is. Not emacs's
@@ -165,7 +167,7 @@ const TMUX_GROUPS: { label: string; keys: QuickKey[] }[] = [
    * mistap would stop the terminal's output with nothing on screen saying why.
    */
   {
-    label: "copy",
+    label: "find",
     keys: [
       { label: "? up", key: "?", title: "Search backward — vi mode-keys" },
       { label: "/ down", key: "/", title: "Search forward — vi mode-keys" },
@@ -404,6 +406,20 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
   // Which keys `main` is showing, and nothing when another keyboard is up.
   const comboSet = kbMode === "main" ? keySet : null;
   const vendor = kbMode.startsWith("cli:") ? CLI_VENDORS.find((v) => `cli:${v.name}` === kbMode) : undefined;
+
+  /**
+   * Keys for whichever program's keyboard is up — the shared ones first.
+   *
+   * git used to get none of these: its row was command chips and nothing else,
+   * so a `git log` that opened the pager left no way out of it, and a `pull`
+   * that opened an editor or a `push` that asked for a name could not be
+   * answered without switching keyboards.
+   */
+  const programKeys: QuickKey[] | null = vendor
+    ? [...CODE_NAV_KEYS, ...CODE_COMMON_KEYS, ...vendor.keys]
+    : kbMode === "git"
+      ? [...CODE_NAV_KEYS, ...GIT_PAGER_KEYS]
+      : null;
 
   /** The bottom row's keys for the current combo set, modifier already applied. */
   /** `Ctrl+A`, or `A — sends "a"` where a key and its output differ visibly. */
@@ -1040,43 +1056,35 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
                   ))}
 
                 {vendor && (
-                  <>
-                    {/* Start it, then confirm: the two things you reach for
-                        most in a coding CLI, so neither costs a switch of sets.
-                        Bare, with no permission flags — those change between
-                        releases, and a stale flag in a button is worse than
-                        typing the one you want. */}
-                    <button
-                      onClick={() => {
-                        if (sessionId) runInput(sessionId, vendor.name);
-                      }}
-                      disabled={!sessionId}
-                      title={`Start ${vendor.name}`}
-                      className="shrink-0 whitespace-nowrap rounded-control relief select-none px-2 py-0.5 text-[11px] text-purple-300 hover:text-purple-100"
-                    >
-                      {vendor.name}
-                    </button>
-                    <button
-                      {...repeatProps("\r")}
-                      disabled={!sessionId}
-                      title="Enter / confirm"
-                      className={`${keyBtn} shrink-0`}
-                    >
-                      Enter
-                    </button>
-                    {[...CODE_NAV_KEYS, ...CODE_COMMON_KEYS, ...vendor.keys].map((qk) => (
-                      <button
-                        key={`${vendor.name}-${qk.label}`}
-                        {...repeatProps(qk.key)}
-                        disabled={!sessionId}
-                        title={qk.title}
-                        className={`${keyBtn} shrink-0`}
-                      >
-                        {qk.label}
-                      </button>
-                    ))}
-                  </>
+                  /* Start it: the thing you reach for first in a coding CLI,
+                     so it does not cost a switch of sets. Bare, with no
+                     permission flags — those change between releases, and a
+                     stale flag in a button is worse than typing the one you
+                     want. Confirming and cancelling moved into the shared set
+                     below, which git now gets too. */
+                  <button
+                    onClick={() => {
+                      if (sessionId) runInput(sessionId, vendor.name);
+                    }}
+                    disabled={!sessionId}
+                    title={`Start ${vendor.name}`}
+                    className="shrink-0 whitespace-nowrap rounded-control relief select-none px-2 py-0.5 text-[11px] text-purple-300 hover:text-purple-100"
+                  >
+                    {vendor.name}
+                  </button>
                 )}
+
+                {programKeys?.map((qk) => (
+                  <button
+                    key={`${kbMode}-${qk.label}`}
+                    {...repeatProps(qk.key)}
+                    disabled={!sessionId}
+                    title={qk.title}
+                    className={`${keyBtn} shrink-0`}
+                  >
+                    {qk.label}
+                  </button>
+                ))}
 
                 {kbMode === "git" &&
                   GIT_QUICK_CMDS.map((cmd) => (
