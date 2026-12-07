@@ -2,7 +2,9 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
+import { copyText, osc52Text } from "~/lib/clipboard";
 import { useTerminalStore } from "~/stores/terminalStore";
+import { showToast } from "~/stores/toastStore";
 import { useWorkspaceStore } from "~/stores/workspaceStore";
 import { xtermTheme } from "./xtermTheme";
 import "@xterm/xterm/css/xterm.css";
@@ -62,6 +64,26 @@ export default function TerminalPanel({ sessionId }: { sessionId: string }) {
       term.loadAddon(new WebLinksAddon());
 
       term.open(el);
+
+      // A copy inside a CLI is an escape sequence addressed to the terminal it
+      // is talking to, which is this browser — not the machine the CLI runs
+      // on. xterm has no handler for it, so the sequence was dropped and the
+      // text went nowhere: a "copied!" in an OAuth flow left your clipboard
+      // untouched, and selecting the screen by hand was the only way across.
+      term.parser.registerOscHandler(52, (data) => {
+        const text = osc52Text(data);
+        // Handled either way: a refused read should not fall through to
+        // another handler, and there is none to fall through to.
+        if (text !== null) {
+          copyText(text).then((ok) => {
+            showToast(
+              ok ? "Copied to your clipboard" : "The browser blocked the copy — select the text instead",
+              ok ? "info" : "error",
+            );
+          });
+        }
+        return true;
+      });
 
       // Register with store — flushes buffered output. Before the fit below,
       // which measures through the store and so needs the terminal in it.

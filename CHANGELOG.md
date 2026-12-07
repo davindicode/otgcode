@@ -114,6 +114,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line under it. "Your account" said who you were signed in as and what your
   shell runs as, which the account popup in the header already answers, so it
   is gone and Change password sits under Sign out there.
+- **A copy inside a CLI reaches your clipboard, not the host's.** "Copied!" in
+  an OAuth flow or a coding CLI is an OSC 52 escape sequence addressed to the
+  terminal the program is talking to, which is the browser — xterm has no
+  handler for it, so the sequence was dropped and the text went nowhere.
+  Scrolling back and selecting the screen by hand was the only way across.
+  Handled now, with a toast saying whether the browser let it through. Reads
+  are refused: a program asking what is already on your clipboard gets no
+  answer, since the host is on the far side of a tunnel.
 - **Keys and commands follow the host.** A keyboard button writes bytes into a
   pty on the machine the server runs on, so the browser never gets a say — but
   what the program there binds does vary, and so does which commands exist.

@@ -212,6 +212,25 @@ list or prompt and the way out of one does not depend on which group is open.
 `y` is there because tmux asks `(y/n)` before killing a window or a pane and
 takes only that key — it reads Enter as no.
 
+### Copying out of a CLI lands on your clipboard
+
+A program's "copied!" is an escape sequence (OSC 52) addressed to the terminal
+it is talking to — which is this browser, not the machine it runs on. That is
+handled, so a token an OAuth flow or a coding CLI copies is on the clipboard of
+the device you are holding, and a toast says whether it got there. Nothing is
+written to the host's clipboard, which nothing on your phone could reach
+anyway.
+
+Reads are refused. A program asking the terminal what is *already* on your
+clipboard gets no answer: the host sits on the far side of a tunnel.
+
+Inside tmux it goes through with tmux's default `set-clipboard external`, which
+forwards an application's sequence outward; `set -s set-clipboard on` also
+files a copy in a tmux buffer. If a CLI copies by shelling out to `xclip`,
+`pbcopy` or `wl-copy` instead, that writes to the host and there is nothing in
+the terminal for the browser to catch — selecting the text by hand is still the
+way across.
+
 ### Text goes in as a paste, not as keystrokes
 
 Anything sent as a line — a prompt, a commit message, a `cd`, one of your own
