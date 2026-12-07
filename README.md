@@ -5,7 +5,7 @@
 <h1 align="center">OTG Code</h1>
 <p align="center"><em>On-The-Go Code — a mobile-first, terminal-focused development environment in the browser</em></p>
 
-<p align="center">Work on your server from anywhere — phone, tablet, or desktop — with nothing to install on the client. A mobile-first IDE for driving coding agents: tmux terminal tabs, a file explorer, editors and a localhost proxy in one browser tab, reachable by default through a password-protected Cloudflare Quick Tunnel.</p>
+<p align="center">Work on your server from anywhere — phone, tablet, or desktop — with zero client-side installion. A mobile-first IDE in a browser tab optimised for managing coding agents: natively integrated tmux terminal tabs, file explorers and editors reachable by default through a password-protected Cloudflare Quick Tunnel.</p>
 
 <p align="center">
   <img src="https://img.shields.io/github/package-json/v/davindicode/otgcode?color=blue" alt="Version">
