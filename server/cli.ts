@@ -6,9 +6,12 @@ import { networkInterfaces } from "node:os";
  * Every escape sequence is gated on stdout being a TTY: piped to a log file or
  * a CI job, colour codes are just noise in the output.
  */
-const useColour = (): boolean => !!process.stdout.isTTY && !process.env.NO_COLOR;
+// Not `useColour`: nothing here is a React hook, but a `use` prefix makes the
+// linter trace it as one — and then any caller that reaches it from inside an
+// `if` is a conditional hook call, which it reports as an error.
+const colourEnabled = (): boolean => !!process.stdout.isTTY && !process.env.NO_COLOR;
 
-const wrap = (codes: string, text: string): string => (useColour() ? `${codes}${text}\x1b[0m` : text);
+const wrap = (codes: string, text: string): string => (colourEnabled() ? `${codes}${text}\x1b[0m` : text);
 
 export const dim = (text: string): string => wrap("\x1b[2m", text);
 export const green = (text: string): string => wrap("\x1b[32m", text);
@@ -51,6 +54,70 @@ export function localAddresses(port: number): string[] {
 export function isLoopbackHost(host: string | undefined): boolean {
   if (!host) return false;
   return /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/.test(host);
+}
+
+export interface PrivateNetwork {
+  iface: string;
+  address: string;
+}
+
+/**
+ * Interfaces that are a private overlay network rather than an ordinary LAN.
+ *
+ * Worth telling apart: binding one of these is the whole point of a private
+ * deployment — only your own devices can reach it, there is no public inbound
+ * port, and the address is stable across restarts in a way a quick-tunnel
+ * hostname never is. A LAN address is none of those things, so the two must
+ * not be offered as if they were the same choice.
+ *
+ * Matched by interface name for the usual suspects, and by the 100.64/10
+ * carrier-grade NAT range regardless of name, because that is what Tailscale
+ * hands out and the interface is not always called `tailscale0` (userspace
+ * mode, and macOS, both name it something else).
+ */
+export function privateNetworks(): PrivateNetwork[] {
+  const out: PrivateNetwork[] = [];
+  for (const [iface, addresses] of Object.entries(networkInterfaces())) {
+    for (const address of addresses ?? []) {
+      const isIPv4 = address.family === "IPv4" || (address.family as unknown as number) === 4;
+      if (!isIPv4 || address.internal) continue;
+      const named = /^(tailscale|ts|wg|zt|tun|nebula)/i.test(iface);
+      const cgnat = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address.address);
+      if (named || cgnat) out.push({ iface, address: address.address });
+    }
+  }
+  return out;
+}
+
+/**
+ * How to reach a server that has no tunnel in front of it.
+ *
+ * Printed instead of the tunnel URL, because without it there is nothing on
+ * screen saying how to get in from another device — which is the one thing a
+ * private deployment needs to be told, and the reason people reach for the
+ * quick tunnel when they did not need it.
+ */
+export function privateAccessHints(port: number, host: string | undefined, user: string, machine: string): string[] {
+  const lines: string[] = [];
+  if (isLoopbackHost(host)) {
+    lines.push("  From another device, forward the port over SSH:");
+    lines.push(dim(`    ssh -L ${port}:127.0.0.1:${port} ${user}@${machine}`));
+    lines.push(dim(`    then open http://localhost:${port}`));
+  }
+  // Not the one we are already on: suggesting the binding you already chose
+  // reads as though it had not worked.
+  const overlays = privateNetworks().filter((n) => n.address !== host);
+  if (overlays.length > 0) {
+    lines.push(
+      isLoopbackHost(host)
+        ? "  Or bind a private network instead, reachable from your own devices:"
+        : "  Private networks on this machine:",
+    );
+    for (const { iface, address } of overlays) {
+      lines.push(dim(`    OTG_HOST=${address} ./start.sh --private   (${iface})`));
+    }
+  }
+  return lines;
 }
 
 /**

@@ -17,6 +17,7 @@
     "build": "react-router build",
     "dev": "tsx server/dev.ts",
     "start": "tsx server/index.ts",
+    "user": "tsx server/accounts-cli.ts",
     "start:tunnel": "tsx server/index.ts --tunnel",
     "typecheck": "react-router typegen && tsc",
     "lint": "biome ci .",

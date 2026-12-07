@@ -1,7 +1,8 @@
 import { execFileSync, execSync } from "node:child_process";
 import { readlinkSync } from "node:fs";
 import type { Express } from "express";
-import { getPtyPid, getPtyTty } from "./pty-manager.js";
+import { requestUser } from "./auth.js";
+import { getPtyPid, getPtyTty, ptyKey } from "./pty-manager.js";
 
 /**
  * Which directory a terminal tab is sitting in.
@@ -112,6 +113,7 @@ interface TerminalPlace {
 
 const NOWHERE: TerminalPlace = { cwd: null, tmuxSession: null, tmuxSessionId: null, tmuxWindow: null };
 
+/** Takes the key a pty is stored under, not the tab id the client knows. */
 function detectCwd(sessionId: string | undefined): TerminalPlace {
   if (!sessionId) return NOWHERE;
 
@@ -153,7 +155,19 @@ function detectCwd(sessionId: string | undefined): TerminalPlace {
 
 export function mountCwdRoute(app: Express): void {
   app.get("/api/terminal/cwd", (req, res) => {
+    // The account comes from the cookie and the tab id from the query, and
+    // they are combined here the same way the socket does it. Taking the tab
+    // id alone would look up a key that no longer exists — every pty is stored
+    // under its account — so this would have quietly reported "nowhere" for
+    // every terminal, and the directory picker would have offered no buttons.
+    // Taking an account id from the query instead would let anyone read where
+    // somebody else's shell is sitting.
+    const user = requestUser(req.headers.cookie);
     const sessionId = typeof req.query.sessionId === "string" ? req.query.sessionId : undefined;
-    res.json(detectCwd(sessionId));
+    if (!user || !sessionId) {
+      res.json(NOWHERE);
+      return;
+    }
+    res.json(detectCwd(ptyKey(user.id, sessionId)));
   });
 }

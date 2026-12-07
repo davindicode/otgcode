@@ -41,6 +41,7 @@ import {
   createPty,
   getSessionIds,
   killPty,
+  ptyKey,
   reattachPty,
   releasePty,
   resizePty,
@@ -268,5 +269,53 @@ describe("what a detached session holds", () => {
     // attach anyway, which is what persistent sessions are for.
     const held = "a".repeat(CHARS + 10);
     expect(trimHeld(held)).toBe("a".repeat(CHARS));
+  });
+});
+
+describe("whose pty is whose", () => {
+  it("keeps two accounts' identical tab ids apart", () => {
+    // Session ids are tab ids out of the workspace file, so they are the
+    // client's to choose and two accounts will collide on them as a matter of
+    // course — both start at the same default layout.
+    const alice = ptyKey("alice", "terminal-1");
+    const bob = ptyKey("bob", "terminal-1");
+    expect(alice).not.toBe(bob);
+
+    const aliceData = vi.fn();
+    const bobData = vi.fn();
+    createPty(alice, "socket-a", { onData: aliceData, onExit: vi.fn() });
+    createPty(bob, "socket-b", { onData: bobData, onExit: vi.fn() });
+
+    // Two ptys, not one replacing the other — which is what used to happen,
+    // silently killing the first shell.
+    expect(getSessionIds()).toHaveLength(2);
+    spawned[0].emitData("alice's output");
+    expect(aliceData).toHaveBeenCalledWith("alice's output");
+    expect(bobData).not.toHaveBeenCalled();
+  });
+
+  it("gives a crafted session id no way into another account's key", () => {
+    // The account id is the prefix and comes from a signed cookie, never from
+    // the caller. So whatever a client puts in the session id, the key it
+    // produces still begins with its own account.
+    for (const nasty of ["terminal-1", "../alice/terminal-1", "alice\u0000terminal-1", ""]) {
+      expect(ptyKey("bob", nasty).startsWith("bob\u0000")).toBe(true);
+      expect(ptyKey("bob", nasty)).not.toBe(ptyKey("alice", "terminal-1"));
+    }
+  });
+
+  it("will not let one account reattach to another's held shell", () => {
+    vi.useFakeTimers();
+    const aliceData = vi.fn();
+    createPty(ptyKey("alice", "terminal-1"), "socket-a", { onData: aliceData, onExit: vi.fn() });
+    releasePty(ptyKey("alice", "terminal-1"), "socket-a");
+    spawned[0].emitData("alice's build output");
+
+    // Bob asking for the same tab id is told to spawn his own, and is handed
+    // none of what alice's shell said while detached.
+    expect(reattachPty(ptyKey("bob", "terminal-1"), "socket-b", { onData: vi.fn(), onExit: vi.fn() })).toBeNull();
+    expect(reattachPty(ptyKey("alice", "terminal-1"), "socket-a2", { onData: vi.fn(), onExit: vi.fn() })).toBe(
+      "alice's build output",
+    );
   });
 });

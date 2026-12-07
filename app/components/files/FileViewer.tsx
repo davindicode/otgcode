@@ -156,10 +156,7 @@ function MediaViewer({
         {mediaError && (
           <div className="max-w-lg rounded-panel border border-red-500/30 bg-red-950/20 px-4 py-3 text-center">
             <p className="text-sm text-red-300">{mediaError}</p>
-            <p className="mt-1 text-xs text-ink-dim">
-              MP4 is a container; a file that plays in a desktop app may still use a codec unavailable in this browser.
-              You can download the file and play it locally.
-            </p>
+            <p className="mt-1 text-xs text-ink-dim">This browser has no codec for it. Download it to play locally.</p>
           </div>
         )}
       </div>

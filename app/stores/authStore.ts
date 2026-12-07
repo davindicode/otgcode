@@ -3,20 +3,39 @@ import { deviceId } from "~/lib/deviceId";
 import { hasSocket } from "~/lib/socket";
 import { usePresenceStore } from "./presenceStore";
 
+export type Role = "admin" | "user";
+
+export interface Account {
+  id: string;
+  name: string;
+  role: Role;
+  createdAt: number;
+  /** Only present in the admin listing: whether a device is connected now. */
+  online?: boolean;
+  onlineSince?: number | null;
+}
+
 interface AuthState {
   /** False until the first /api/auth/status response lands. */
   loaded: boolean;
-  /** False until a password choice has been saved on the host (first run). */
-  configured: boolean;
-  /** An access password is configured on the server. */
-  enabled: boolean;
   authenticated: boolean;
-  /** The OS user the server runs as — shown on the lock screen. */
-  user: string;
+  /** The signed-in account, or null. */
+  account: Account | null;
+  /**
+   * The OS user the server runs as — which every account's terminals run as
+   * too, whatever its role. Shown so the two are never conflated.
+   */
+  osUser: string;
   /** The host it runs on, to tell two OTGCode tabs apart. */
   host: string;
   /** When this session began, if there is one that says. */
   since: number | null;
+  /**
+   * What this instance calls itself on the lock screen. Readable before
+   * signing in — it is a label an admin chose, not the OS username that used
+   * to be shown there. Empty means show nothing.
+   */
+  instanceName: string;
   /**
    * A live socket was already open when the session was invalidated, so the
    * page has to reload after unlocking to rebuild terminal state cleanly.
@@ -24,22 +43,31 @@ interface AuthState {
   needsReload: boolean;
 
   refresh: () => Promise<void>;
-  /** Resolves to an error message, or null on success. */
-  login: (password: string, staySignedIn: boolean) => Promise<string | null>;
+  login: (username: string, password: string, staySignedIn: boolean) => Promise<string | null>;
   logout: () => Promise<void>;
-  setPassword: (newPassword: string, currentPassword?: string) => Promise<string | null>;
-  disablePassword: (currentPassword: string) => Promise<string | null>;
-  /** Record "no password" on a fresh install, where there is none to confirm. */
-  declinePassword: () => Promise<string | null>;
+  /**
+   * Set an account's password. `currentPassword` is required for your own and
+   * for another admin's; an admin setting a normal account's does not send one.
+   * See `needsCurrentPassword` on the server, which decides it for real.
+   */
+  setPassword: (id: string, newPassword: string, currentPassword?: string) => Promise<string | null>;
   lock: () => void;
+  /** Admin only: rename this instance. "" shows nothing on the lock screen. */
+  setInstanceName: (name: string) => Promise<string | null>;
+
+  // Admin only. Each resolves to an error message, or null on success.
+  listUsers: () => Promise<{ users: Account[] } | { error: string }>;
+  createUser: (username: string, password: string, role: Role) => Promise<string | null>;
+  deleteUser: (id: string) => Promise<string | null>;
+  setUserRole: (id: string, role: Role) => Promise<string | null>;
 }
 
-async function post(path: string, body: unknown): Promise<string | null> {
+async function send(path: string, method: string, body?: unknown): Promise<string | null> {
   try {
     const res = await fetch(path, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (res.ok) return null;
     const data = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -49,63 +77,70 @@ async function post(path: string, body: unknown): Promise<string | null> {
   }
 }
 
+const post = (path: string, body: unknown) => send(path, "POST", body);
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   loaded: false,
-  configured: true,
-  enabled: false,
-  authenticated: true,
-  user: "",
+  // Starts false, unlike the version of this that had an optional password: a
+  // login is now always required, so assuming otherwise would flash the app
+  // shell over APIs that are all going to answer 401.
+  authenticated: false,
+  account: null,
+  osUser: "",
   host: "",
   since: null,
+  instanceName: "",
   needsReload: false,
 
   refresh: async () => {
     try {
       // The device id goes along so the server can tell this browser coming
       // back from a second device holding the session — the same distinction
-      // the socket handshake makes, asked here because the answer decides
-      // whether there is any point showing a password form at all.
+      // the socket handshake makes.
       const res = await fetch(`/api/auth/status?deviceId=${encodeURIComponent(deviceId())}`);
       const data = (await res.json()) as {
-        configured: boolean;
-        enabled: boolean;
         authenticated: boolean;
-        user?: string;
+        account?: Account | null;
+        osUser?: string;
         host?: string;
         since?: number | null;
+        instanceName?: string;
         busySince?: number | null;
       };
       set({
         loaded: true,
-        configured: data.configured,
-        enabled: data.enabled,
         authenticated: data.authenticated,
-        user: data.user || "",
+        account: data.account ?? null,
+        osUser: data.osUser || "",
         host: data.host || "",
         since: typeof data.since === "number" ? data.since : null,
+        instanceName: typeof data.instanceName === "string" ? data.instanceName : "",
       });
 
-      // Another device holding the session outranks everything else on this
-      // screen, so the gate goes up from here rather than waiting for a socket
-      // refusal — which only arrives after a password has been typed and the
-      // workspace restored behind it. `displaced` is left alone: only the
-      // socket that lost the session can resolve that one.
+      // Another device holding this account's session outranks everything else
+      // on this screen. Only answered once signed in: before that the server
+      // does not know which account to report on, and asking it by name would
+      // tell a stranger which names exist. `displaced` is left alone — only
+      // the socket that lost the session can resolve that one.
       const presence = usePresenceStore.getState();
       if (typeof data.busySince === "number") presence.setBusy(data.busySince);
       else if (presence.status === "busy") presence.clear();
     } catch {
-      // Treat an unreachable status endpoint as "not gated" rather than
-      // stranding the user on a lock screen they can't get past.
-      set({ loaded: true, configured: true, enabled: false, authenticated: true });
+      // The status endpoint is unreachable. Nothing here can be improved by
+      // guessing: `loaded` goes true so the spinner stops, and whatever was
+      // known about the session is left as it was. On a first load that means
+      // the lock screen, which is the honest answer when a login is required
+      // and we cannot tell whether there is one.
+      set({ loaded: true });
     }
   },
 
-  login: async (password, staySignedIn) => {
-    const error = await post("/api/auth/login", { password, staySignedIn });
+  login: async (username, password, staySignedIn) => {
+    const error = await post("/api/auth/login", { username, password, staySignedIn });
     if (error) return error;
-    // Re-read rather than set `authenticated` by hand: the session that just
-    // started is the only thing that knows when it started, and the account
-    // popup reads that from here.
+    // Re-read rather than setting `authenticated` by hand: the session that
+    // just started is the only thing that knows when it started, and which
+    // account it belongs to.
     await get().refresh();
     return null;
   },
@@ -117,29 +152,44 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     window.location.reload();
   },
 
-  setPassword: async (newPassword, currentPassword) => {
-    const error = await post("/api/auth/password", { newPassword, currentPassword });
+  setPassword: async (id, newPassword, currentPassword) => {
+    const error = await post(`/api/auth/users/${encodeURIComponent(id)}/password`, { currentPassword, newPassword });
+    if (error) return error;
+    // Only your own change hands back a new cookie, and only your own moves
+    // what `since` should say. Re-reading either way costs one request and
+    // keeps the caller from having to know which case it was in.
+    await get().refresh();
+    return null;
+  },
+
+  lock: () => {
+    if (!get().authenticated) return;
+    set({ authenticated: false, needsReload: hasSocket() });
+  },
+
+  setInstanceName: async (name) => {
+    const error = await post("/api/auth/instance-name", { name });
     if (error) return error;
     await get().refresh();
     return null;
   },
 
-  disablePassword: async (currentPassword) => {
-    const error = await post("/api/auth/password/disable", { currentPassword });
-    if (error) return error;
-    set({ configured: true, enabled: false, authenticated: true });
-    return null;
+  listUsers: async () => {
+    try {
+      const res = await fetch("/api/auth/users");
+      const data = (await res.json()) as { users?: Account[]; error?: string };
+      if (!res.ok || !data.users) return { error: data.error || `Request failed (${res.status})` };
+      return { users: data.users };
+    } catch {
+      return { error: "Could not reach the server" };
+    }
   },
 
-  declinePassword: async () => {
-    const error = await post("/api/auth/password/disable", {});
-    if (error) return error;
-    set({ configured: true, enabled: false, authenticated: true });
-    return null;
-  },
+  createUser: (username, password, role) => post("/api/auth/users", { username, password, role }),
 
-  lock: () => {
-    if (get().enabled && !get().authenticated) return;
-    set({ enabled: true, authenticated: false, needsReload: hasSocket() });
-  },
+  // Signs out only the account that was removed: its cookie names an id the
+  // server can no longer find. Nobody else's session is touched.
+  deleteUser: (id) => send(`/api/auth/users/${encodeURIComponent(id)}`, "DELETE"),
+
+  setUserRole: (id, role) => post(`/api/auth/users/${encodeURIComponent(id)}/role`, { role }),
 }));

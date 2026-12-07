@@ -48,7 +48,7 @@ export default function ConfirmDialog({
   // changes nothing and the dialog is still "outside" the panel. Render this
   // beside such a handler, never inside it.
   return createPortal(
-    <div className="scrim fixed inset-0 z-[200] flex items-center justify-center" onClick={onCancel}>
+    <div data-modal className="scrim fixed inset-0 z-[200] flex items-center justify-center" onClick={onCancel}>
       <div
         role="dialog"
         aria-modal="true"

@@ -7,10 +7,7 @@ import { type PaneIndex, useTabsStore } from "~/stores/tabsStore";
 import { useTerminalStore } from "~/stores/terminalStore";
 import { useToastStore } from "~/stores/toastStore";
 import { useWorkspaceStore } from "~/stores/workspaceStore";
-import PasswordField from "./PasswordField";
-import PasswordSetup from "./PasswordSetup";
-
-const MIN_PASSWORD_LENGTH = 6;
+import AccountsPanel from "./AccountsPanel";
 
 /** `description` is for a section whose controls need one. Most do not. */
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
@@ -102,6 +99,7 @@ function Appearance() {
       <FontRow label="Editor font size" value={editorFontSize} onChange={setEditorFontSize} />
 
       <Layout />
+      <InstanceNameRow />
     </div>
   );
 }
@@ -173,229 +171,86 @@ function Layout() {
 }
 
 /**
- * Turning the password off, or changing it.
+ * What this instance calls itself on the lock screen.
  *
- * A dialog rather than a form unfolding inside the settings list: both need the
- * current password, which is a thing to stop and do, and inline they pushed
- * everything below them down the panel while you typed.
+ * Admin only, because everyone who opens the URL sees it — rendered as nothing
+ * for anyone else rather than shown disabled. One row in Appearance: it is a
+ * label, and it had a section, a description, a hint about the hostname and a
+ * hint about emptiness, for a field whose whole behaviour is visible the
+ * moment you clear it.
  */
-function PasswordDialog({ mode, onClose }: { mode: "change" | "disable"; onClose: () => void }) {
-  const setPassword = useAuthStore((s) => s.setPassword);
-  const disablePassword = useAuthStore((s) => s.disablePassword);
+function InstanceNameRow() {
+  const account = useAuthStore((s) => s.account);
+  const instanceName = useAuthStore((s) => s.instanceName);
+  const setInstanceName = useAuthStore((s) => s.setInstanceName);
   const showToast = useToastStore((s) => s.show);
 
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState(instanceName);
   const [busy, setBusy] = useState(false);
-  const panelRef = useRef<HTMLFormElement>(null);
 
+  // The field follows the server until it is edited, so opening Settings after
+  // somebody else renamed it does not show a stale value.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
+    setDraft(instanceName);
+  }, [instanceName]);
 
-  const submit = async (e: React.FormEvent) => {
+  if (account?.role !== "admin") return null;
+
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
-    setError(null);
-
-    if (mode === "disable") {
-      setBusy(true);
-      const message = await disablePassword(current);
-      setBusy(false);
-      if (message) {
-        setError(message);
-        return;
-      }
-      showToast("Access password removed", "info");
-      onClose();
-      return;
-    }
-
-    if (next.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
-      return;
-    }
-    if (next !== confirm) {
-      setError("Passwords do not match");
-      return;
-    }
-
+    if (busy || draft === instanceName) return;
     setBusy(true);
-    const message = await setPassword(next, current);
+    const message = await setInstanceName(draft.trim());
     setBusy(false);
     if (message) {
-      setError(message);
+      showToast(message, "error");
       return;
     }
-    showToast("Access password changed", "info");
-    onClose();
+    showToast(draft.trim() ? `Now called "${draft.trim()}"` : "Name cleared", "info");
   };
-
-  const disabling = mode === "disable";
-
-  return (
-    <div
-      className="scrim fixed inset-0 z-[170] flex items-center justify-center px-4"
-      onMouseDown={(e) => {
-        if (!busy && !panelRef.current?.contains(e.target as Node)) onClose();
-      }}
-    >
-      <form
-        ref={panelRef}
-        onSubmit={submit}
-        className="glass w-full max-w-xs rounded-panel p-4"
-        aria-label={disabling ? "Turn off the access password" : "Change the access password"}
-      >
-        <h2 className="text-sm font-medium text-ink">{disabling ? "Turn off the password?" : "Change password"}</h2>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-ink-faint">
-          {disabling
-            ? "The tunnel URL becomes the only thing in front of your shell. Every signed-in device is signed out."
-            : "Every signed-in device is signed out, including this one."}
-        </p>
-
-        <div className="mt-3 space-y-2">
-          <PasswordField
-            value={current}
-            onChange={(v) => {
-              setCurrent(v);
-              setError(null);
-            }}
-            placeholder="Current password"
-            autoComplete="current-password"
-            disabled={busy}
-          />
-          {!disabling && (
-            <>
-              <PasswordField
-                value={next}
-                onChange={(v) => {
-                  setNext(v);
-                  setError(null);
-                }}
-                placeholder="New password"
-                autoComplete="new-password"
-                disabled={busy}
-              />
-              <PasswordField
-                value={confirm}
-                onChange={(v) => {
-                  setConfirm(v);
-                  setError(null);
-                }}
-                placeholder="Confirm new password"
-                autoComplete="new-password"
-                disabled={busy}
-              />
-            </>
-          )}
-        </div>
-
-        {error && (
-          <p role="alert" className="mt-2 text-[11px] text-red-400">
-            {error}
-          </p>
-        )}
-
-        <div className="mt-4 flex items-center gap-2">
-          <button
-            type="submit"
-            disabled={busy}
-            className={`flex items-center gap-1.5 rounded-control px-2.5 py-1 text-xs font-medium text-white transition-colors disabled:bg-control disabled:text-ink-faint ${
-              disabling ? "relief-accent relief-danger" : "relief-accent"
-            }`}
-          >
-            {busy && <span className="spinner spinner-sm" aria-hidden="true" />}
-            {disabling ? "Turn off" : "Change"}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="rounded-control border border-line px-2.5 py-1 text-xs text-ink-muted transition-colors hover:text-ink disabled:opacity-50"
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-/** Whether a password is required, and the two ways to change that. */
-function AccessPassword() {
-  const enabled = useAuthStore((s) => s.enabled);
-  const user = useAuthStore((s) => s.user);
-
-  const [dialog, setDialog] = useState<"change" | "disable" | null>(null);
-  const [setupOpen, setSetupOpen] = useState(false);
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3">
-        <span className="min-w-0 text-[11px] text-ink-dim">
-          {enabled ? (
-            <span className="text-green-400">On — a login is required</span>
-          ) : (
-            <span>Off — anyone with the URL gets in</span>
-          )}
-        </span>
-
-        {/* One line: what to do about it sits beside what it says. */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          {enabled ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setDialog("disable")}
-                className="relief rounded-control px-2 py-1 text-xs text-ink-muted transition-colors hover:text-ink"
-              >
-                Turn off
-              </button>
-              <button
-                type="button"
-                onClick={() => setDialog("change")}
-                className="relief rounded-control px-2 py-1 text-xs text-ink-muted transition-colors hover:text-ink"
-              >
-                Change
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setSetupOpen(true)}
-              className="relief-accent rounded-control px-2 py-1 text-xs font-medium text-white"
-            >
-              Turn on
-            </button>
-          )}
-        </div>
-      </div>
-
-      {dialog && <PasswordDialog mode={dialog} onClose={() => setDialog(null)} />}
-      {setupOpen && <PasswordSetup onCancel={() => setSetupOpen(false)} />}
-
-      {!enabled && (
-        <p className="mt-2 text-[10px] leading-relaxed text-ink-ghost">
-          OTG Code serves a real shell as{user ? ` "${user}"` : " the user that launched it"}. With the password off,
-          the tunnel URL is the only thing protecting it.
-        </p>
-      )}
+      <form onSubmit={save} className="flex items-center justify-between gap-2">
+        <span className="shrink-0 text-[11px] text-ink-dim">Instance name</span>
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          maxLength={40}
+          placeholder="Show nothing"
+          disabled={busy}
+          className="field min-w-0 flex-1 px-2 py-0.5 text-[11px]"
+          aria-label="Instance name"
+        />
+        <button
+          type="submit"
+          disabled={busy || draft === instanceName}
+          className="relief shrink-0 rounded-control px-2 py-0.5 text-[11px] text-ink-muted transition-colors hover:text-ink disabled:opacity-40"
+        >
+          Save
+        </button>
+      </form>
+      <p className="mt-1 text-[10px] text-ink-ghost">Shown on the lock screen, before sign-in.</p>
     </div>
   );
 }
+
+/**
+ * Whether a popup opened from inside this panel is on screen.
+ *
+ * It portals into `document.body` — see Dialog — so every mousedown and
+ * Escape in it is "outside" this panel, which closed Settings and unmounted
+ * the popup before the click it was submitting with could land. The popup
+ * marks its scrim; the two dismissals below stand down while it is there.
+ */
+const popupOpen = (): boolean => !!document.querySelector("[data-modal]");
 
 export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !popupOpen()) onClose();
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
@@ -408,6 +263,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     const handler = (e: MouseEvent) => {
       const target = e.target as Element | null;
       if (target?.closest("[data-header-panel-trigger]")) return;
+      if (popupOpen()) return;
       if (panelRef.current && !panelRef.current.contains(target as Node)) onClose();
     };
     document.addEventListener("mousedown", handler);
@@ -435,12 +291,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           <Appearance />
         </Section>
 
-        <Section
-          title="Access password"
-          description="Require a password before anything loads — terminal, files, and the localhost proxy. Off by default."
-        >
-          <AccessPassword />
-        </Section>
+        <AccountsPanel />
       </div>
     </div>
   );

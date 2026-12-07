@@ -312,8 +312,7 @@ export default function ViewerPane({ tabId, path }: { tabId: string; path: strin
           <div role="dialog" aria-label="File changed on disk" className="glass w-full max-w-sm rounded-panel p-4">
             <h2 className="text-sm font-medium text-ink">{conflict}</h2>
             <p className="mt-2 text-[12px] leading-relaxed text-ink-dim">
-              Something else wrote to it after you opened it. Saving now replaces those changes with your version of the
-              file.
+              Changed on disk after you opened it. Saving replaces those changes.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <button
@@ -339,7 +338,7 @@ export default function ViewerPane({ tabId, path }: { tabId: string; path: strin
               </button>
             </div>
             <p className="mt-3 text-[11px] leading-relaxed text-ink-ghost">
-              To take the other version instead, use reload in the header — it replaces what you have open.
+              Reload in the header to take the other version instead.
             </p>
           </div>
         </div>

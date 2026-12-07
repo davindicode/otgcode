@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createServer } from "node:http";
 import express from "express";
 import { Server as SocketIOServer } from "socket.io";
+import { ensureFirstAccount } from "./accounts-cli.js";
 import { authGate, gateSocketIO, mountAuthRoutes } from "./auth-routes.js";
 import { mountCwdRoute } from "./cwd.js";
 import { gatePresence } from "./presence.js";
@@ -15,6 +16,10 @@ const PORT = parseInt(process.env.OTG_PORT || "7777", 10);
 const HOST = process.env.OTG_HOST || undefined;
 
 async function main() {
+  // Same rule as production: dev must not be a way to reach a shell on a host
+  // that has no account.
+  await ensureFirstAccount();
+
   const app = express();
   const httpServer = createServer(app);
 
@@ -29,7 +34,7 @@ async function main() {
   gatePresence(io);
   registerSocketHandlers(io);
 
-  // Optional access password — same gate as production so dev behaves the same.
+  // The same login gate as production, so dev behaves the same.
   app.use(authGate);
   // A cached /api response is a stale filesystem — see server/index.ts.
   app.use("/api", (_req, res, next) => {

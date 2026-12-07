@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isPasswordEnabled, localUsername } from "./auth.js";
+import { loadConfig, localUsername } from "./auth.js";
 import { dim, green, link, probe, TICK, WARN, yellow } from "./cli.js";
 import { type Progress, startProgress } from "./progress.js";
 
@@ -36,19 +36,16 @@ function findCloudflared(): string {
 // A quick-tunnel URL is unauthenticated and publicly routable: anyone who has
 // it gets this machine's terminal as the launching user, plus read/write access
 // to every file that user can reach. Say so next to the URL, every time.
-export function tunnelPrivacyWarning(username: string, passwordEnabled: boolean): string {
-  const lines = [
-    "  ⚠  Keep this URL private.",
-    `     Anyone who reaches it gets a terminal on this machine as "${username}",`,
-    "     plus read/write access to your files.",
-  ];
-  if (passwordEnabled) {
-    lines.push("     An access password is set, so visitors have to log in first.");
-  } else {
-    lines.push("     There is no login — the URL is the only thing protecting it.");
-    lines.push("     Add an access password in Settings (cog, top right) for a second layer.");
-  }
-  return lines.join("\n");
+export function tunnelPrivacyWarning(username: string, users: { role: string }[]): string {
+  const admins = users.filter((u) => u.role === "admin").length;
+  return [
+    "  ⚠  Keep this URL private, between designated users only.",
+    `     Any account signs in to a terminal on this machine as "${username}",`,
+    "     including read/write access associated with that system user.",
+    users.length === 1
+      ? "     One account can sign in, the admin."
+      : `     ${users.length} accounts can sign in, of which ${admins} ${admins === 1 ? "is an admin" : "are admins"}.`,
+  ].join("\n");
 }
 
 /**
@@ -72,7 +69,7 @@ async function reportReachability(url: string): Promise<void> {
 }
 
 function printTunnelPrivacyWarning(): void {
-  console.log(`\n${tunnelPrivacyWarning(localUsername(), isPasswordEnabled())}\n`);
+  console.log(`\n${tunnelPrivacyWarning(localUsername(), loadConfig().users)}\n`);
 }
 
 // How long to wait for a quick-tunnel URL before giving up on one attempt.
