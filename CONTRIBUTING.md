@@ -36,6 +36,26 @@ pnpm test         # Vitest
 pnpm build        # production build
 ```
 
+### Before a release, or after touching accounts and sessions
+
+```bash
+pnpm verify:ui    # a real browser, at phone size, two devices
+```
+
+Builds the app, starts it on a throwaway config with three accounts, and
+walks the flows the unit tests can only see one side of: sign-in, the account
+cards, the dialogs that have to escape the Settings panel, removal, the four
+viewers against the CSP, the device lock, **Back to login**, and — with two
+live sessions — a password change signing out one account and not the other.
+Exits non-zero on the first thing that is wrong, and leaves screenshots in
+`.verify-shots/`.
+
+Not part of `pnpm test` or CI: it needs a Chromium (`CHROME_BIN`, one
+Playwright has cached, or a system one) and a port, where `pnpm test` needs
+neither. It earns its keep anyway — it is what caught a session being signed
+in and locked out at the same time, which took the production bundle and two
+devices to see.
+
 ## Code style
 
 Formatting and linting are handled by [Biome](https://biomejs.dev) — config in
@@ -93,17 +113,19 @@ app/                  React Router (SSR) frontend
 server/               Node backend
   index.ts            Express + Socket.IO entry
   dev.ts              the same server for `pnpm dev`, with Vite middleware
-  auth.ts             access password, sessions, handshake gate
-  auth-routes.ts      login, logout and password-setup endpoints
-  presence.ts         one device at a time
+  auth.ts             accounts, password hashing, session tokens, config file
+  auth-routes.ts      login, logout, passwords, and admin account management
+  accounts-cli.ts     first-run account prompt and `pnpm user …`
+  security-headers.ts CSP and friends, on the app's pages but not the proxy
+  presence.ts         one device per account, with takeover
   pty-manager.ts      node-pty terminal sessions
   socket-handlers.ts  realtime terminal I/O
   cwd.ts              server-side CWD detection (/proc, lsof, tmux)
-  cli.ts              which of tmux/claude/codex/opencode are installed
+  cli.ts              terminal output, bind-address and private-network helpers
   proxy.ts            reverse proxy
   tunnel.ts           Cloudflare quick-tunnel management
   uploads.ts          streamed and chunked uploads
   progress.ts         upload progress accounting
   zip.ts              folder downloads
-start.sh              builds, installs cloudflared, runs server + tunnel
+start.sh              builds, installs cloudflared, runs server; --private for no tunnel
 ```

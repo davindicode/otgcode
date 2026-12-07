@@ -11,7 +11,10 @@ described in [CHANGELOG.md](CHANGELOG.md); working on OTG Code itself is
 - [Action keyboards and the text input](#action-keyboards-and-the-text-input)
 - [File explorer](#file-explorer)
 - [Viewers and editors](#viewers-and-editors)
+- [Accounts](#accounts)
 - [Security](#security)
+- [Upgrading from 0.2.x](#upgrading-from-02x)
+- [Environment variables](#environment-variables)
 - [Localhost preview](#localhost-preview)
 - [Settings and preferences](#settings-and-preferences)
 - [Platforms](#platforms)
@@ -76,16 +79,31 @@ why `+` offers three kinds and not four. The viewer follows the file type — se
 - **Closing a tab asks first** only where it costs something: a terminal takes
   its processes and scrollback with it, and a file with unsaved edits says so. A
   tmux tab closes without asking, since the session keeps running on the host
-- **System info** under the header — OS, kernel, CPU, memory, GPU, latency to
-  the host, and which of tmux, claude, codex and opencode are installed
+- **System info** under the header — the OTG Code version and, between
+  releases, which build; latency to the host; hostname, OS, kernel, CPU,
+  memory, uptime, shell; and the versions of Node, tmux, git and Python. (It
+  previously claimed to show a GPU and which coding CLIs were installed, and
+  never did either.)
 
-### One device at a time
+### One device per account at a time
 
-The tabs and their terminals are one workspace on the host, so a second device
-is told who holds the session and waits rather than taking it. That screen comes
-before the password, so there is no logging in to reach it. Signing out, closing
-the tab or letting the session expire frees the session. For two devices on one
-terminal, use tmux — those sessions keep running regardless.
+Each account's tabs and terminals are one workspace on the host, so a second
+device signed in to the same account is told who holds it and waits rather than
+taking it over by accident. Two *different* accounts never wait for each other
+— separate workspaces, separate terminals.
+
+The gate appears after signing in, not before. It used to come before the
+password, which was possible only because there was one global session; with
+accounts, answering "is it busy?" before sign-in would mean taking a username
+from an unauthenticated caller and telling them which names exist and which are
+online. The socket handshake refuses the second device and offers the takeover
+there, which is where the lock was always enforced.
+
+Signing out, closing the tab or letting the session expire frees it. The gate
+also offers **Back to login**, which signs this device out and brings the form
+back — the lock is per account, so the device holding one is no reason not to
+sign in as another. For two devices on one terminal, use tmux — those sessions
+keep running regardless, and are shared across accounts on purpose.
 
 ## Panes and the split view
 
@@ -134,15 +152,35 @@ tab that draft sits in the session, so it survives a reconnect. A newline in
 what you send is one you typed.
 
 Under it, one row of keys. A row longer than the screen can be dragged sideways,
-or scrolled with a wheel on a desktop. A mode picks what those keys are:
+or scrolled with a wheel on a desktop. A mode picks what those keys are — three
+of them, each with its own selectors beside it for what it is showing:
 
-- **main** — nav, numbers, letters, function and symbol sets, with a sticky
-  modifier beside them (Shift, Ctrl, Ctrl+Shift, Alt or Alt+Shift)
-- **claude / codex / opencode** — one keyboard per coding CLI: Enter, Bksp, the
-  arrows, that CLI's own shortcuts, a launch button, and **slash commands you
-  can add yourself**, kept per CLI
+- **main** — a key set (nav, numbers, letters, function, symbols) with a sticky
+  modifier beside it (Shift, Ctrl, Ctrl+Shift, Alt or Alt+Shift)
+- **coding** — one keyboard per coding CLI, chosen in the **CLI** selector
+  beside the mode: that CLI's own shortcuts, a launch button, and **slash
+  commands you can add yourself**, kept per CLI. `claude`, `codex`, `agy`,
+  `omp`, `pi` and `opencode`, where `agy` is the Antigravity CLI, `omp` is Oh
+  My Pi and `pi` the harness it forked from. Each carries the key its own docs
+  name for approving a tool call — `y` for agy, `Ctrl+Q` for omp — rather than
+  assuming every CLI asks with a list you arrow through
 - **git** — status, log, diff, add, fetch, pull, push, stash, branch, commit
-  with a message, and `user.name` / `user.email` setup
+  with a message, and `user.name` / `user.email` setup. Plus `q`, because git
+  pages `log` and `diff` by default
+
+A few buttons follow the **host**, not the browser: they write bytes into a
+pty on the machine the server runs on, so what varies is what the program
+there binds and which commands exist on it. pi spells two of its own keys
+differently under WSL and gets those; `free` and `nvidia-smi` are Linux's, so
+macOS gets `vm_stat` and no GPU button.
+
+Both of those carry the same shared keys first — **Enter, Esc, Tab, Bksp and
+the arrows** — so a prompt can be answered, a completion asked for, a pager
+left, and a generation stopped without changing keyboard. Esc is there because
+that is how a generation is stopped. `Esc Esc` is not shared — it rewinds in
+Claude and edits the previous message in Codex — so it sits in those two
+keyboards instead, as does `Ctrl+L`, which means something different in every
+one of them.
 
 ### commands — shell commands worth a button
 
@@ -159,13 +197,20 @@ picker says so and offers no buttons, since every button sends a `cd`.
 
 Only on a tmux tab, so tmux keys can never be typed into a plain shell: windows
 (new, next, prev, last, rename, kill, list, and any index by number), panes
-(split, select, cycle, zoom, kill, layout), **scroll** and copy.
+(split, select, cycle, zoom, kill, layout), **scroll** and **find**.
 
 **scroll** is reading back through a pane's output: in, page up and down, a line
-at a time, and out again. **copy** is the rest of copy mode — finding a line and
-pasting the buffer back. Scrolling works whichever way `mode-keys` is set;
-starting a search is the one thing tmux binds differently, so both keys are
-there and each says which mode it belongs to.
+at a time, and out again. **find** is the rest of copy mode — searching the
+scrollback and pasting the buffer back. Scrolling works whichever way
+`mode-keys` is set; starting a search is the one thing tmux binds differently,
+so both keys are there and each says which mode it belongs to. Selecting and
+copying are not buttons: tmux binds those with nothing in common between its
+two key tables, while a drag copies under both, so that is the way to do it.
+
+Esc, Enter and **y** sit above the groups, since any group can raise a tmux
+list or prompt and the way out of one does not depend on which group is open.
+`y` is there because tmux asks `(y/n)` before killing a window or a pane and
+takes only that key — it reads Enter as no.
 
 ### Text goes in as a paste, not as keystrokes
 
@@ -230,38 +275,230 @@ box** does not — see above. Quick keys and the slash-command chips go as keys.
   at mount. Kept in the browser, so it is per device, and it outlives closing
   the tab: reopening a file lands where you left it
 
+## Accounts
+
+- **An account is required.** There is no way to turn the login off, and a host
+  with no account does not start — so there is no moment when the app is
+  reachable and has no way in
+- **The first account is created from the host's own shell**, never from the
+  browser. `./start.sh` or `pnpm start` on a fresh host asks for a username and
+  a password and then carries on. There is no setup page, because a page
+  reachable before anyone has signed in is a page that gives the admin account
+  to whoever opens the URL first
+- That first account is an **admin** and can add the others from Settings
+- **Two tiers.** An **admin** adds, removes, promotes and demotes accounts in
+  Settings. A normal account has no accounts section at all and cannot see that
+  the others exist
+- **Your own password is in the account menu**, for every account, and needs
+  your current one — so a borrowed cookie cannot lock you out of your own
+  account
+- **To change an account's password you need that account's current password,
+  unless you are an admin and it is a normal account.** One rule, three cases:
+  your own always asks, a normal account an admin can simply set (the case the
+  role exists for — somebody who cannot get in), and a peer admin's is
+  protected, because managing accounts is not the same thing as being able to
+  take one over. Removing or demoting that admin is still open to you, so this
+  stops a silent takeover rather than a determined one
+- **A password change signs out that account only**, wherever it is signed in.
+  So does removing one. Nobody else's session is touched
+- **To yourself, only your password.** An admin cannot remove or demote their
+  own account: both are a tap from locking yourself out of what you are
+  holding, neither can be undone from inside the app, and neither is needed —
+  another admin can do it, and so can `pnpm user` on the host. It also means
+  this instance always has an admin, since the only account that could reach
+  the last one is that account. The last admin is refused removal and demotion
+  as well, which the CLI still needs
+- **Admins see who is online** — a green or grey dot beside each account in
+  Settings, refreshed while the panel is open. A holder whose socket has gone is
+  dropped first, so a missed disconnect cannot leave someone showing as online
+- **A name for the instance**, set by an admin in Settings and shown on the lock
+  screen, for telling two of them apart on a phone with several tabs open. It
+  defaults to the machine's hostname and can be cleared to show nothing.
+  Deliberately not the OS username that used to be printed there: that handed
+  anyone holding the URL an `ssh` target, and the hostname alone does not
+- Each account has **its own workspace** — open tabs, layout, theme — and its
+  own terminals. One device per account at a time, with a deliberate
+  takeover; two accounts never queue for each other
+- **tmux is shared on purpose.** Sessions belong to the machine, so two
+  accounts can attach to the same one and drive it together, which is what tmux
+  is for. Name your own session if you would rather not
+
+> [!IMPORTANT]
+> **An account is not a sandbox.** Every account's terminals run as the one OS
+> user that started the server, so everyone has that user's whole filesystem,
+> its SSH keys, and whatever CLIs it is signed into — your `~/.claude`,
+> `~/.gemini`, `~/.codex` tokens included. The roles decide **who manages
+> accounts**, not what anyone can do to the machine.
+>
+> Add an account for someone you would hand the unlocked keyboard to. For
+> anything less than that, give them their own OS user and their own OTG Code.
+
+### From the command line
+
+Useful before the first sign-in, and when nobody can get in:
+
+```bash
+pnpm user list
+pnpm user add <username> [--admin]
+pnpm user remove <username>
+pnpm user password <username>          # set someone's password
+pnpm user add ci --password-stdin < secret.txt
+```
+
+Passwords are typed at a hidden prompt, or read from stdin with
+`--password-stdin`. There is deliberately no `--password` flag: an argument
+lands in your shell history and is visible in `ps` to every other user on the
+machine.
+
 ## Security
 
-- **Access password, set up on first run**, before the app opens. Declining
-  takes a second confirmation. Either way the choice is remembered, and the
-  Settings cog can change it later
 - Enforced on the server for every request, the localhost proxy (HTTP +
   WebSocket) and the Socket.IO handshake — not just the UI
-- Salted **scrypt** hash stored in `~/.otgcode/config.json` (mode 600); sessions
-  are signed HttpOnly cookies, and changing or removing the password signs every
-  device out
+- Salted **scrypt** hashes in `~/.otgcode/config.json` (mode 600); sessions are
+  signed HttpOnly cookies naming the account, signed with a key derived from
+  that account's password hash — so changing a password or removing the account
+  signs out every device holding it, and only those
 - Failed logins back off exponentially rather than locking out, so a stranger
-  with the URL cannot deny you your own machine
-- **An unreadable config file stops the server**, rather than falling back to no
-  password
+  with the URL cannot deny you your own machine. One shared backoff, not one
+  per name, so stalling cannot be used to discover which names exist
+- A wrong username and a wrong password give the same answer, in the same time
+- **The lock screen names neither the machine nor the OS user.** It used to,
+  which handed anyone holding the URL the username to go and attack
+- **A config file the server cannot read as accounts stops it** rather than
+  falling back to letting anyone in — whether it will not parse, has no
+  accounts in it, or holds one without a password. See
+  [Upgrading](#upgrading-from-02x)
 - **Previewing a file cannot run it.** Rendered markdown and a notebook's HTML
   outputs go through DOMPurify, and a file served inline carries
   `Content-Security-Policy: sandbox`
-- **Account popup** in the header — the user the shell runs as, how long the
-  session has been open, and sign out
+- **The app's own pages carry a CSP**, whose job is `connect-src` and
+  `form-action`: script that got past the sanitiser has nowhere to send what it
+  reads. Not applied to `/proxy`, whose pages are your own app's
+- **Account popup** in the header — who you are signed in as, the OS user your
+  shell actually runs as, the host, when the session started and how long ago,
+  sign out, and Change password
 - **Stay signed in until I close the browser** on the login screen. Nothing is
   written to disk either way; unticked, the session also expires after 30
   minutes
 
 > [!WARNING]
-> The tunnel URL reaches a shell on your host, as the user that launched OTG
-> Code, with read/write access to that user's files. With the access password on,
-> that is what stands in the way. **Without it, the URL is the only thing
-> protecting that shell, so keep it private** — and you can turn a password on at
-> any time from the Settings cog.
+> **Keep the tunnel URL private**, between designated users only — what is
+> behind it is a shell. See [Accounts](#accounts).
 >
-> Locked out? Set `passwordEnabled` to `false` in `~/.otgcode/config.json` on
-> the host and restart.
+> Locked out? An admin can set you a new password. If nobody can get in, delete
+> `~/.otgcode/config.json` on the host and restart to start over — which means
+> every account, not just yours.
+
+## Upgrading from 0.2.x
+
+0.3.0 replaces the single global password with accounts. A config file holding
+that password has no accounts in it, which makes it one of the files the server
+will not start on — there is no migration and no special case for it.
+
+On a terminal the startup says what is wrong with the file, which release
+wrote it — or that it is not a shape this project ever wrote — and offers to
+delete it; answer yes and it asks for a username and password there and then. Without
+a terminal to ask it prints the path and stops, so a service never deletes the
+file that decides who may log in. Clear it yourself with:
+
+```bash
+rm ~/.otgcode/config.json
+./start.sh                  # asks for a username and password, then starts
+```
+
+Refusing beats ignoring: an ignored file reads as "nobody has set this up", and
+the server would ask for a new account on a machine that already had a working
+password, with no word on why the old one stopped being accepted.
+
+Your **layout does come across**: the one `workspace.json` a pre-accounts
+install kept is handed to the first account created after it, under
+`~/.otgcode/workspaces/<account>.json`, and the old file is taken away. Tabs,
+theme, both font sizes, the split and your saved commands land as they were —
+the shape never changed, so nothing is translated.
+
+The password is not carried over, deliberately. It was shared with everybody
+who used the instance, and turning a shared secret into one person's login is
+not a migration.
+
+## Environment variables
+
+Set these in `.env` beside the repo, or in the environment before starting.
+`.env.example` lists them.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `OTG_PORT` | `7777` | Port to listen on |
+| `OTG_HOST` | all interfaces | Interfaces to bind — see below |
+| `DEFAULT_SHELL` | the login shell | Shell a new terminal spawns |
+| `DEFAULT_CWD` | `$HOME` | Directory a new terminal starts in |
+| `OTG_CONFIG_DIR` | `~/.otgcode` | Where accounts, the session secret and saved workspaces live |
+| `CLOUDFLARED_BIN` | found on `PATH` | cloudflared binary to use |
+
+### Running without public exposure
+
+By default the app listens on every interface, which is what the quick tunnel
+needs. `--private` binds loopback instead, starts no tunnel, and prints how to
+get in from elsewhere:
+
+```bash
+./start.sh --private
+```
+
+```
+  OTG Code running on http://localhost:7777
+  Bound to 127.0.0.1 — reachable from this machine only
+  Accounts: 2 — pnpm user list
+
+  From another device, forward the port over SSH:
+    ssh -L 7777:127.0.0.1:7777 you@host
+    then open http://localhost:7777
+  Or bind a private network instead, reachable from your own devices:
+    OTG_HOST=100.101.102.103 ./start.sh --private   (tailscale0)
+```
+
+Nothing listens on a routable address, so there is no inbound port to find and
+no public hostname to leak. `--no-tunnel` is the looser version: no tunnel, but
+bound as usual, so your LAN can still reach it.
+
+#### Over SSH
+
+Nothing to configure — if you can already SSH to the machine, you can already
+reach OTG Code:
+
+```bash
+ssh -L 7777:127.0.0.1:7777 you@host     # leave this open
+```
+
+Then open `http://localhost:7777` on the machine you ran that from. Your SSH
+key authenticates you before anything is reachable, which makes the account
+password a second layer rather than the only one.
+
+#### Over Tailscale, WireGuard or ZeroTier
+
+Bind the address that interface holds, and only peers on that network reach it
+— no forward to keep open, and the address is stable across restarts:
+
+```bash
+tailscale ip -4                          # e.g. 100.101.102.103
+OTG_HOST=100.101.102.103 ./start.sh --private
+```
+
+For WireGuard or ZeroTier, `ip -4 addr show wg0` (or `ztXXXXXXXX`) gives the
+same thing. The startup banner lists any it finds, so you can copy the line it
+prints rather than looking the address up.
+
+Then open `http://100.101.102.103:7777` from any device on that network.
+
+#### Behind your own proxy, or a named tunnel
+
+Bind loopback and point a reverse proxy — nginx, Caddy, a named Cloudflare
+tunnel — at `127.0.0.1:7777`, for a hostname that survives restarts instead of
+a fresh quick-tunnel URL each run. Terminate TLS there.
+
+> [!NOTE]
+> None of this is a substitute for an account password. Whoever reaches the
+> port gets a login screen, and on a shared machine that includes every other
+> OS user on it — loopback is not private from them.
 
 ## Localhost preview
 
@@ -274,12 +511,23 @@ box** does not — see above. Quick keys and the slash-command chips go as keys.
 ## Settings and preferences
 
 - **Appearance** — the [Dark / Light switch](#light-and-dark), one pane or
-  [two](#panes-and-the-split-view), and which pane a narrow screen is showing
-- **Terminal and editor font sizes**, adjustable from Settings
-- **Saved on the host, not in the browser** — `~/.otgcode/workspace.json` holds
-  the theme, both font sizes, your custom commands and slash commands, the split
-  and every open tab in order with its directory, file or tmux session. Written
-  as you change them
+  [two](#panes-and-the-split-view), which pane a narrow screen is showing, the
+  terminal and editor font sizes, and — for an admin — the instance name shown
+  on the lock screen
+- **Accounts** — admins only: one collapsible card each, with a dot for who is
+  signed in now. Opening a card closes the last and holds that account's
+  operations — change a password, promote, demote, remove — with Add account
+  under the list. Your own card is listed but does not open, since to yourself
+  you may only set a password. A normal account has no accounts section.
+  See [Accounts](#accounts)
+- **Who you are signed in as, Sign out and your own password** are in the
+  account popup in the header, not here: they act on your session rather than
+  changing how the app behaves
+- **Saved on the host, not in the browser, and per account** —
+  `~/.otgcode/workspaces/<account>.json` holds the theme, both font sizes, your
+  custom commands and slash commands, the split, and every open tab in order
+  with its directory, file or tmux session. Written as you change them, so your
+  setup follows you to any device you sign in on
 - Errors arrive as toasts
 - **Installable** — web app manifest, standalone display, maskable icons and iOS
   safe-area handling
@@ -375,6 +623,9 @@ ipconfig /flushdns
 | `pnpm start` | Production server |
 | `pnpm start:tunnel` | Production server + Cloudflare tunnel |
 | `./start.sh` | Install + build + start + tunnel (all-in-one); `--port N` to move off 7777 |
+| `./start.sh --private` | Same, but loopback only and no tunnel — nothing public |
+| `./start.sh --no-tunnel` | Same, but no tunnel; binds as usual, LAN included |
+| `pnpm user list \| add \| remove \| password` | Accounts, without a browser |
 | `pnpm typecheck` | React Router typegen + `tsc` |
 | `pnpm test` | Vitest |
 | `pnpm lint` | Biome lint + format check |
@@ -388,13 +639,14 @@ everything:
 
 ```
 Express (port 7777)
-├── Auth gate — access password, ahead of every route below
-├── Workspace API — layout, open tabs and preferences in ~/.otgcode/workspace.json
+├── Auth gate — accounts, ahead of every route below. Nothing starts without one
+├── Security headers — CSP on the app's own pages, never on /proxy
+├── Workspace API — layout, open tabs and preferences, per account in ~/.otgcode/workspaces/
 ├── React Router v7 — UI (SSR shell + client-side app)
-├── Socket.IO — real-time terminal I/O via node-pty, admitting one device at a time
+├── Socket.IO — terminal I/O via node-pty, keyed by account, one device each
 ├── REST API — file operations (list, read, write, rename, move, delete, mkdir, upload, download)
 ├── Reverse Proxy — /proxy/:port/* forwards HTTP + WebSocket to localhost services
-└── Cloudflare Tunnel — single optional tunnel via cloudflared (all traffic)
+└── Cloudflare Tunnel — optional; --private serves without one
 ```
 
 The file layout of the source itself is in
@@ -507,5 +759,7 @@ Then re-run `./start.sh`.
   on the host, but an unsaved buffer, a half-written commit message and a
   viewer's zoom live in the browser that typed them. A file edited and not saved
   on one device opens from disk on another, with no sign a draft exists
-  elsewhere — save before switching. That browser-side state also ends with the
-  tunnel, since a Quick Tunnel's hostname is new on every start.
+  elsewhere — save before switching. In tunnel mode that browser-side state
+  also ends with the tunnel, since a Quick Tunnel's hostname is new on every
+  start; a bound address or your own hostname keeps the same origin, so it
+  survives a restart.
