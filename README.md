@@ -5,7 +5,7 @@
 <h1 align="center">OTG Code</h1>
 <p align="center"><em>On-The-Go Code — a mobile-first, terminal-focused development environment in the browser</em></p>
 
-<p align="center">Work on your VPS or home machine from anywhere — phone, tablet, or desktop — with zero client-side installation. A mobile-optimised IDE built for managing coding agents, with key features including integrated tmux terminal tabs, file explorers, text editors, and localhost proxy — all in a single browser tab, accessible via a single Cloudflare Quick Tunnel.</p>
+<p align="center">Work on your VPS or home machine from anywhere — phone, tablet, or desktop — with zero client-side installation. A mobile-optimised IDE built for managing coding agents, with key features including integrated tmux terminal tabs, file explorers, text editors, and localhost proxy — all in a single browser tab, reached over a Cloudflare Quick Tunnel or bound privately to SSH or Tailscale.</p>
 
 <p align="center">
   <img src="https://img.shields.io/github/package-json/v/davindicode/otgcode?color=blue" alt="Version">
@@ -27,18 +27,8 @@
 
 ### Mobile-native UX for terminal workflows
 
-- **Task-specific action keyboards** under every terminal: `main` for the shell,
-  one per coding CLI (claude, codex, opencode), `git`, your own saved commands,
-  and a directory picker.
-- **tmux session controls as buttons** — windows, panes, scrollback and copy
-  mode, no prefix chord. Only on a tmux tab.
-- **A dedicated text input box** for a prompt, a commit message, a path. Sent as
-  a paste, not as keystrokes, and nothing is submitted until you press Enter.
-- **Split panes on a wide screen** — two side by side, each with its own tab
-  strip, `+` and active tab; drag a tab across to move it. A narrow screen draws
-  one at a time.
-
-### Native tab interfaces
+- **One tab strip, three kinds of tab.** Everything you open is a tab, VS Code
+  style, and `+` offers exactly these three:
 
 | | |
 |---|---|
@@ -46,13 +36,41 @@
 | **tmux** | A tmux session. The tab is a client of it, so a dropped connection re-attaches |
 | **Explorer** | A file browser. Files open in their own tab: Monaco for code, markdown with KaTeX equations, notebooks, PDFs, images, video, audio |
 
+- **Task-specific action keyboards** under every terminal: `main` for the shell,
+  `coding` for whichever CLI you pick beside it (claude, codex, agy, omp, pi,
+  opencode), `git`, your own saved commands, and a directory picker. Each CLI's
+  keys come from its own docs, including the one it uses to approve a tool call.
+- **tmux session controls as buttons** — windows, panes, scrollback and find,
+  no prefix chord. Only on a tmux tab.
+- **A dedicated text input box** for a prompt, a commit message, a path. Sent as
+  a paste, not as keystrokes, and nothing is submitted until you press Enter.
+- **Split panes on a wide screen** — two side by side, each with its own tab
+  strip, `+` and active tab; drag a tab across to move it. A narrow screen draws
+  one at a time.
+
+### Several accounts, each with a password
+
+- **A username and password per person**, in two tiers: an **admin** adds,
+  removes and promotes, a **normal account** signs in and cannot see that the
+  others exist. The first one is created from the host's shell. Everyone
+  changes their own password from the account menu.
+- **Changing a password signs out that account only.** To change one you need
+  that account's current password, unless you are an admin and it is a normal
+  account — which is the case the role exists for.
+- **Tabs, layout and theme are per account; the OS user is not.** Every account
+  gets a shell as the user that started the server, so the tiers decide who
+  manages accounts, not what anyone can do to the machine. tmux is shared too,
+  so two people can drive one session together. One device signed in per
+  account, with a deliberate takeover.
+
 ### Additional built-in features
 
 - **Light and dark themes**, with seamless toggling.
-- **Localhost previews** through a built-in `/proxy/:port`, over the same
-  tunnel. HTTP and WebSockets, so a dev server's HMR works.
-- **Password-protected by default**, enforced server-side on every request, the
-  proxy and the terminal socket. One device holds the session at a time.
+- **Localhost previews** through a built-in `/proxy/:port`, over however you
+  connected. HTTP and WebSockets, so a dev server's HMR works.
+- **Three ways to connect** — the default Cloudflare Quick Tunnel, exposed to
+  the internet, or two private modes that expose nothing. See
+  [Connection entry modes](#connection-entry-modes).
 
 Full feature list, architecture and troubleshooting: **[DOCS.md](DOCS.md)**.
 Every release is described in [CHANGELOG.md](CHANGELOG.md).
@@ -74,34 +92,92 @@ Every release is described in [CHANGELOG.md](CHANGELOG.md).
 git clone https://github.com/davindicode/otgcode.git
 cd otgcode
 
-# Optional: port, shell and starting directory
+# Optional: port, shell, starting directory, bind address
 cp .env.example .env
 
-# Install, build, start, and open a Cloudflare tunnel
 ./start.sh
-
-# ...or on another port
-./start.sh --port 8080
 ```
 
-`start.sh` installs, builds, starts the server and opens a Cloudflare Quick
-Tunnel, printing the public URL and the LAN addresses. First start asks you to
-set an access password.
+On a fresh host this asks you to create an admin account **in the terminal**,
+then starts. Nothing is served until that account exists — not the terminal,
+not the files, not the proxy. `pnpm user list | add | remove | password`
+manages accounts later without a browser, and reads a password from stdin with
+`--password-stdin` when a script needs one.
 
-Tunnel URL not resolving? [Set your DNS to 1.1.1.1](DOCS.md#tunnel-url-not-resolving-set-your-dns-to-1111).
+## Connection entry modes
+
+Three ways in, and the tunnel is the convenient one rather than the only one.
+
+```bash
+./start.sh                     # Cloudflare Quick Tunnel + your LAN
+./start.sh --private           # loopback only, no tunnel, nothing public
+./start.sh --no-tunnel         # your LAN only, no tunnel
+
+./start.sh --port 8080         # any of the above on another port
+```
+
+| Mode | Reachable from | Use it when |
+| --- | --- | --- |
+| **default** | localhost, your LAN, anyone with the tunnel URL | You want a URL on your phone in ten seconds |
+| **`--private`** | the machine itself — you bridge in | A VPS, or anything you would not put a public hostname on |
+| **`--no-tunnel`** | localhost and your LAN | Home network, no public exposure wanted |
+
+### Default — a public Cloudflare Quick Tunnel
+
+Binds every interface and prints a fresh `https://….trycloudflare.com`, with no
+Cloudflare account, no DNS and no inbound port opened. **That URL is on the
+public internet**: anyone holding it reaches your login screen, so keep it
+private. The hostname is new on every start.
+
+Not resolving on your phone? [Set its DNS to 1.1.1.1](DOCS.md#tunnel-url-not-resolving-set-your-dns-to-1111).
+
+### `--private` — exposes nothing; you bridge in
+
+Binds loopback and starts no tunnel. The banner prints the way in from another
+device: a ready `ssh -L` line, and the address of any Tailscale, WireGuard or
+ZeroTier interface it finds.
+
+```
+  From another device, forward the port over SSH:
+    ssh -L 7777:127.0.0.1:7777 you@host
+    then open http://localhost:7777
+  Or bind a private network instead, reachable from your own devices:
+    OTG_HOST=100.101.102.103 ./start.sh --private   (tailscale0)
+```
+
+Binding that private address drops the forward: your own devices reach it
+directly, with no public inbound port. Either way you authenticate — SSH key or
+private network — *before* anything is reachable, which makes the account
+password a second layer rather than the only one. Walkthrough per route:
+[Running without public exposure](DOCS.md#running-without-public-exposure).
+
+### `--no-tunnel` — exposes your LAN only
+
+Binds as usual but starts no tunnel, so it is reachable at localhost and the
+machine's LAN address and nowhere else. Fine on a home network you trust, not
+on a VPS.
+
+### Any fixed address or hostname
+
+`OTG_HOST` binds one interface instead of all of them: a Tailscale address, or
+loopback behind your own nginx, Caddy or a **named** Cloudflare tunnel — for a
+hostname that survives restarts. See
+[Environment variables](DOCS.md#environment-variables).
+
 `pnpm dev` runs the same app with HMR if you are working on OTG Code itself.
 
 > [!WARNING]
-> The tunnel URL reaches a shell on your host, as the user that launched OTG
-> Code, with read/write access to that user's files. **With the access password
-> on, that is what stands in the way** — enforced server-side on every request,
-> the localhost proxy and the terminal socket, not just in the UI.
+> Anyone who signs in reaches a shell on your host, as the user that launched
+> OTG Code, with read/write access to that user's files. An **account is not a
+> sandbox** — the tiers decide who manages accounts, not what anyone can do to
+> the machine. See [Accounts](DOCS.md#accounts).
 >
-> **Without it, the URL is the only thing protecting that shell, so keep it
-> private.** You can turn a password on at any time from the Settings cog.
+> **Keep the tunnel URL private**, between designated users only: a password in
+> front of a public URL is one layer, not two. `./start.sh --private` removes
+> the public part entirely.
 >
-> Locked out? Set `passwordEnabled` to `false` in `~/.otgcode/config.json` on
-> the host and restart.
+> Upgrading from 0.2.x? The old single-password config is not reused — see
+> [Upgrading](DOCS.md#upgrading-from-02x).
 
 ## Docs
 

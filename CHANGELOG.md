@@ -5,7 +5,311 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-06
+
+### Added
+
+- **Who is online**, as a dot beside each account in Settings — admins only,
+  since who else exists is not something a normal account is told. Driven by
+  the same presence table the device lock uses, so a holder whose socket has
+  gone is dropped rather than reported as connected.
+- **A name for this instance**, set by an admin in Settings and shown on the
+  lock screen. Defaults to the hostname; clear it to show nothing. It replaces
+  the `user on host` line that used to sit there, which handed anyone with the
+  URL an `ssh` target — a label an admin chooses does not, and the OS username
+  stays hidden until sign-in either way.
+- **Three launch modes.** `./start.sh` is the Cloudflare Quick Tunnel as
+  before; **`--private`** binds loopback with no tunnel and nothing public;
+  **`--no-tunnel`** skips the tunnel but binds as usual. `--private` respects
+  an `OTG_HOST` you set yourself, so binding a Tailscale or WireGuard address
+  is a first-class option rather than a workaround.
+- **With no tunnel, the banner says how to reach it** — a ready-to-paste
+  `ssh -L` line with the real user and host, plus the address of any Tailscale,
+  WireGuard or ZeroTier interface it finds. There was previously nothing on
+  screen about getting in from another device, which is the reason to reach for
+  a public tunnel when you did not need one.
+- **An unusable config file is explained and offered a way out.** On a terminal
+  the startup says what is wrong with it — it will not parse, it has no
+  accounts in it, an account has no password — and which release wrote it, or
+  that it is not a shape this project ever wrote. It says what starting over
+  costs and asks before deleting anything. Off a terminal it prints the path and
+  stops, because a service must not delete the file that decides who may log
+  in just because nobody was watching.
+- **Accounts, with two tiers.** The single global password is replaced by named
+  accounts, each with its own password. An **admin** adds, removes, promotes
+  and demotes accounts in Settings; a normal account has no accounts section
+  and cannot see that the others exist. Every account changes its own password
+  from the account menu. The last admin cannot be removed or demoted.
+- **One rule for who may set a password: you need that account's current one,
+  unless you are an admin and it is a normal account.** Your own therefore
+  always asks, which is what stops a borrowed cookie locking you out of your
+  own account; a normal account an admin can simply set, which is the case the
+  role exists for; and a peer admin's is protected, because managing accounts
+  is not the same thing as being able to take one over. Removing or demoting
+  that admin is still open to an admin, so this closes the silent takeover
+  rather than every one.
+- **A password change signs out that account alone**, wherever it is signed in,
+  and so does removing one. Each account's session tokens are signed with a key
+  derived from the instance secret and that account's password hash, so a new
+  hash moves one key and leaves every other session standing. It replaces
+  rotating a single instance-wide secret, which was the cheap way to be sure a
+  cookie stopped working and signed everybody out as the price — including the
+  admin who had just changed somebody else's password.
+- **The layout a pre-accounts install kept comes across to the first account.**
+  One `workspace.json` becomes `workspaces/<account>.json`, and the old file
+  goes: tabs, theme, both font sizes, the split and the saved commands land as
+  they were, since the shape never changed. It is the only thing carried
+  across and the only place that knows that file existed — a shape that *had*
+  changed would be mapped there too, and still nowhere else. Not the password
+  beside it: that was shared with everybody who used the instance, and making
+  a shared secret one person's login is not a migration.
+- **The first account is seeded from the host's command line**, not the
+  browser: `./start.sh` on a fresh host asks for a username and password and
+  then starts. `pnpm user list | add | remove | password` manages accounts
+  without one, with `--password-stdin` for scripts — held to the same minimum
+  as a typed one — and deliberately no `--password` flag, since an argument is
+  in the shell history and visible in `ps`.
+- **Each account gets its own workspace** — open tabs, layout and theme — under
+  `~/.otgcode/workspaces/`, so the theme follows the person to any device they
+  sign in on instead of being a property of one browser.
+- **tmux stays shared**, deliberately: sessions belong to the machine, so two
+  accounts can attach to one and drive it together. Name your own session if
+  you would rather not.
+- **`omp` and `pi` keyboards**, for Oh My Pi and the harness it forked from,
+  every key checked against the defaults omp 19.4.7 and pi 1.8.0 ship.
+  omp gets its approval key (`Ctrl+Q`), plan-mode toggle, Agent Hub, role-model
+  cycling and retry; pi gets its model picker, queued follow-up, session rename
+  and jump-forward. Six coding CLIs have keyboards now.
+- **An `agy` keyboard**, for Google's Antigravity CLI, beside claude, codex and
+  opencode: its execution-mode cycle, artifact review, subagent approval and
+  jump, swarm board, half-page scrolling and jump-to-top/bottom, plus 17 slash
+  commands. It carries `y` and `n` too — it is the only one of the six that
+  confirms a tool with a plain letter rather than a list you arrow through, so
+  without them the keyboard could watch it ask for permission and not answer.
+  Every binding is from the official CLI reference and cross-checked against
+  the installed binary.
+- **`OTG_HOST`, to bind one interface instead of all of them.** Unset keeps
+  today's behaviour. `OTG_HOST=127.0.0.1` listens on loopback only, so the port
+  is not open on whatever network the machine joined and an `ssh -L` forward, a
+  private network interface, or a named tunnel becomes the only way in. The
+  startup banner says so and leaves out the "On this network:" addresses, which
+  would refuse the connection. Thanks to @justin-layerv for the idea.
+- **A content security policy on the app's own pages**, where there was none.
+  Its real job is `connect-src` and `form-action`: injected script now has
+  nowhere to send what it reads, which is the part that would turn a scripting
+  bug into a breach. It is not an anti-XSS wall — `script-src` carries
+  `unsafe-inline` and `unsafe-eval` because Monaco needs both. Not applied to
+  `/proxy`, whose pages belong to whatever you are running on localhost.
+  `X-Content-Type-Options` and `Referrer-Policy` come with it.
+- **A build row in System Info**, from `git describe`. A version number cannot
+  identify a build between releases: every commit after a tag and before the
+  next bump reports the same number. This gives the distance from the last tag
+  and a `-dirty` marker, and is left out when there is no git to ask.
+
+### Changed
+
+- **Settings is two sections instead of four**, or one for a normal account,
+  which gets no accounts section. The instance name was a section with a
+  description and two hints for one field; it is a row in Appearance with one
+  line under it. "Your account" said who you were signed in as and what your
+  shell runs as, which the account popup in the header already answers, so it
+  is gone and Change password sits under Sign out there.
+- **Keys and commands follow the host.** A keyboard button writes bytes into a
+  pty on the machine the server runs on, so the browser never gets a say — but
+  what the program there binds does vary, and so does which commands exist.
+  `/api/auth/status` now says which kind of host it is, and a key carries what
+  it is elsewhere beside what it is here: pi binds its two queue keys to
+  `ctrl+q` and `alt+q` under WSL rather than `alt+enter` and `alt+up`, and the
+  commands keyboard drops `nvidia-smi` on macOS while `free -h` becomes
+  `vm_stat` and `lscpu` a `sysctl`. Four entries, no per-platform tables.
+- **The keyboard's mode list is three, not eight.** A keyboard per CLI put
+  claude, codex, agy, omp, pi and opencode in the same list as `main` and
+  `git`, so the list grew with every CLI added and the one thing they share —
+  a coding CLI's keyboard — had no name on screen. The modes are what you are
+  typing at now: `main`, `coding` and `git`, with the CLI picked in a **CLI**
+  selector beside `coding`, the way `main` already picks its key set and `git`
+  its form. A selector with a label in front of it also says what it selects
+  to a screen reader, which a bare `nav` never did.
+- **An admin cannot remove or demote their own account.** Either one is a tap
+  from locking yourself out of the thing you are holding, with no undo from
+  inside the app and no need for one: another admin can do it, and `pnpm user`
+  on the host can when nobody else is left. To yourself, only your password.
+  It also carries the "there is always an admin" invariant on its own — the
+  only caller who could reach the last admin is that admin — so the last-admin
+  refusals are now a backstop for the CLI rather than the thing holding it up.
+- **Each account is a collapsible card.** The list was a name and four verbs
+  per row, with the name the shortest thing on it. Collapsed, a card is the
+  overview — who exists, who is signed in, which one is you. Opened, it is
+  that account's operations, and opening one closes the last. Remove is a bin
+  icon behind the same confirmation as before. Admins only: a normal account
+  has no accounts section, and your own card is listed but does not open,
+  since everything inside one is something you may not do to yourself.
+- **"Signed in" and "Online" are one line.** `6 Dec, 09:02 (4m online)` in the
+  account popup and on each open card, rather than two rows telling the same
+  fact from either end.
+- **The README is laid out around what you do with it.** The three kinds of tab
+  sit with the mobile keyboards they are driven by rather than in a section of
+  their own, accounts have their own section instead of one bullet, and "How to
+  reach it" is now **Connection entry modes**, with a subsection per mode —
+  including what the default Quick Tunnel actually puts on the public internet,
+  which the table alone never said.
+- **DOCS now walks through each way in without a tunnel** — SSH forward,
+  Tailscale/WireGuard/ZeroTier, and your own proxy — with the commands to find
+  the address rather than telling you to go and find it. The section it
+  replaced predated `--private` and still said `pnpm start`, which skips the
+  build, the port check and the node-pty repair.
+- **Trimmed the interface copy back to what it has to say.** Settings explained
+  why a password is required, what the roles do and do not mean, and who a
+  terminal runs as; the account list explained who to add. The operational
+  facts stayed — you are signed in as this account, your shell runs as this OS
+  user, removing someone signs them out — and the reasoning moved here and to
+  DOCS, where it belongs. Same pass over the save-conflict and unplayable-media
+  notices.
+- The **copy** group is now **find**. Nothing in it could copy, and nothing
+  could be added: tmux binds selecting and copying with no key in common
+  between `copy-mode` and `copy-mode-vi`, and emacs reads vi's select key as
+  page-down. A drag copies under either, so that is the way to do it and the
+  group is named for the half that is keys.
+- Dropped **q nums** from the pane group. `display-panes` wants a digit within
+  a second and the tmux tab has no digits, so it could not be answered before
+  the numbers went away; the arrows and `o`/`;` already move between panes.
+- Took the patch and minor dependency updates: React 19.3.1, Tailwind 4.3.5,
+  dompurify 3.5.0, zustand 5.1.0, isbot 5.2.5. React Router 8, jest-dom 8 and
+  http-proxy-middleware 4 are left alone — a major is its own migration.
+
+### Fixed
+
+- **Signing in could land you straight back on the lock screen.** Any 401 from
+  our own API is read as "your session ended", which is right for an expiry
+  and wrong for a request that left before the session began — a queued
+  workspace write, a poll still in flight. Its answer arrived after the new
+  session had started and locked a browser that had just signed in
+  successfully. Requests now only speak for the session they were issued
+  under. Reproducible before this: sign out and back in on a browser that had
+  the app open.
+- **Nothing but the other device could get you off the "already open" gate.**
+  Signing in as an account that is open elsewhere put up a screen whose only
+  button asked the server again, so the way to use a different account was to
+  clear the cookie by hand. It offers **Back to login** now — the lock is per
+  account, so another one was always available to sign in to.
+- **`./start.sh --port` with no number printed nothing and quit.** `shift 2`
+  over a missing value fails under `set -e`, so the script exited before the
+  "not a number" message written for exactly this case — and an empty
+  `OTG_PORT` then falls through to the default, which after the first attempt
+  at a fix would have started a server on 7777 for someone who had asked for
+  another port. It is its own error now, like an unknown flag.
+- **A server that could not start exited 0.** `main().catch(console.error)`
+  logged the reason and left the exit code clean, so a missing build, a taken
+  port or an unreadable config looked to systemd like a service that had done
+  its job and stopped.
+- **A dialog opened from Settings was trapped inside the Settings panel.**
+  Change password centred and clipped itself in a 20rem panel instead of
+  covering the screen: `.glass` carries a `backdrop-filter`, which makes the
+  panel a containing block for a fixed-position child, so `fixed inset-0` meant
+  the panel rather than the viewport. Both that and the new account dialogs go
+  through one popup that portals into `document.body`, and Settings leaves its
+  own dismissal alone while one is open — otherwise the mousedown that submits
+  a portalled dialog counts as outside the panel, closes it, and unmounts the
+  dialog before the click lands.
+- **The startup banner advertised addresses that refuse the connection.** It
+  listed every interface on the machine regardless of what was bound, so a
+  loopback bind printed LAN addresses as the way in, and a bind to one specific
+  address printed all the others too. Only an unbound server can honestly offer
+  the whole list.
+- **`Ctrl+L` was offered as a key every coding CLI shares, and is not one.** It
+  clears the input in Claude, clears the view in Codex and agy, is bound to
+  nothing in opencode, opens the model picker in pi — and starts live voice mode
+  in omp, so a button presented as "clear" would have started recording. It and
+  `Esc Esc`, which only Claude and Codex bind, moved into the vendor sets where
+  each is worded for the CLI it belongs to.
+- **Killing a tmux session from the picker did nothing.** The confirmation
+  dialog sat inside the picker's own dismiss-on-mousedown overlay, and a React
+  portal does not escape that — events bubble up the component tree, not the
+  DOM — so pressing Kill dismissed the picker and took the dialog with it
+  before the click landed. The request was never sent and nothing said so.
+- **An empty tmux host and one that could not be read looked the same.**
+  `tmux list-sessions` exits non-zero for both, and the route answered `[]`
+  either way — so a socket it could not read, or a server left over from an
+  older tmux, showed as "No sessions yet" beside sessions it was hiding. Only
+  the messages that mean there is no server are read as empty now; anything
+  else is reported as the failure it is.
+- **A reattached terminal could be handed a severed escape sequence.** The
+  buffer held for a detached session was trimmed at whatever index the bound
+  put the cut, including the middle of a `\x1b[` — which makes the replay print
+  its parameters as text, or swallow the rest. It is cut on a line boundary
+  now, which no control sequence spans.
+- **The tmux keys could not answer tmux's own `(y/n)`.** Killing a window or a
+  pane goes through `confirm-before`, which takes `y` and reads Enter as no, so
+  both kill keys raised a prompt the tab had no way through. `y` now sits
+  beside Esc and Enter above the groups, and both kill keys say a confirmation
+  follows.
+
+- **Esc could not be pressed from the coding-CLI keyboards.** It is how a
+  generation is stopped in all three, and only `Esc Esc` was on the row — which
+  is rewind in Claude and edit-previous in Codex, so reaching for it to stop
+  also opened something, and actually stopping meant switching keyboards. Esc
+  and Tab now sit with Enter in a set shared by every program keyboard.
+- **The git keyboard had no keys, only commands.** git pages by default, so a
+  `log` or a `diff` opened a pager with no way out of it, and a `pull` that
+  opened an editor or a `push` that asked for a name could not be answered
+  either. It has the shared keys now, plus `q` to close the pager.
+
+### Security
+
+- **A login is mandatory, and a host with no account does not start.** Both
+  halves of that were holes. "No password" was an option, and an instance that
+  had not yet answered the question read as *no password required* — so a fresh
+  machine handed a shell to anyone with the tunnel URL for as long as it took
+  the owner to reach the setup screen, with nothing on screen to say so.
+  There is now no reachable-but-unconfigured state at all: the first account is
+  seeded from the host's own shell, so the browser never has a way to create
+  one and the "first visitor becomes the admin" race does not exist. That
+  mattered more once `OTG_HOST` made a fixed, guessable address the normal
+  setup rather than a random quick-tunnel hostname.
+- **A config file this server cannot read as accounts stops it instead of
+  being ignored**, which a file holding only the old global password is one of.
+  Ignoring it would have read as "nobody has set this up", so a machine with a
+  working password would have stopped and asked for a new account with no
+  explanation of why the old one no longer worked. See
+  [Upgrading](DOCS.md#upgrading-from-02x).
+- **Terminals are keyed by account, not by tab id alone.** Tab ids come from
+  the client, so with two accounts signed in one could ask for the other's
+  session id and be handed that live shell along with everything it had
+  buffered while detached. Verified by a test that fails without the account
+  prefix.
+- **Session cookies name their account, under the signature.** Without that,
+  becoming somebody else would have been a matter of editing one field of your
+  own cookie. A shorter token, which named no account, is refused rather than
+  accepted with the account unknown.
+- **The lock screen no longer names the machine or the OS user.** It printed
+  `user on host` above the password field, which handed anyone holding the URL
+  the username to go and attack, and told them nothing they needed.
+- **`pnpm audit` is clean again**, which it had not been for either release
+  before this one: 31 advisories, 27 of them high. React Router 7.18.7 closes
+  an unauthenticated denial of service and a prototype pollution in its
+  vendored turbo-stream; http-proxy-middleware 3.0.11 closes a request
+  smuggling and an unauthenticated gateway crash, which matters here because
+  that is the localhost proxy. The rest are version-scoped overrides on
+  transitive packages — `engine.io` 6.6.13 (socket upgrade DoS), `ws` 8.23.1
+  (pong-flood memory exhaustion), `minimatch` 11.0.10 and `tar` 8 (ten symlink
+  containment and parser advisories, reached only by node-gyp at build time,
+  where it is verified by rebuilding node-pty). React Router stays on 7.x.
+- **A config write now reaches every part of the server.** The accounts file is
+  cached in module state, and that module exists twice in a running server:
+  once as Node ESM for Express, once inside the Vite SSR build that serves the
+  React Router routes. A cache held for the life of the process meant only the
+  copy that performed a write knew about it — so after a password change the
+  other copy went on signing against the hash it had read first. Two halves to
+  that: a cookie that should have died kept working on the routes that copy
+  serves, and freshly issued cookies were refused there, which showed up as
+  `/api/workspace` answering 401 to a session every other route accepted. The
+  cache is now keyed to the file's modification time, which also means
+  `pnpm user password` on the host takes effect without a restart.
+- **The single-device lock is per account.** Two accounts never queue for each
+  other; each still admits one device at a time with the same deliberate
+  takeover. Correct only because the workspace and the pty keys are scoped at
+  the same time — a per-account lock over a shared workspace would have been
+  worse than one global lock.
 
 ## [0.2.0] - 2026-11-20
 
@@ -467,7 +771,8 @@ themes, and a workspace that is saved on the host rather than in the browser.
 
 - Initial public release.
 
-[Unreleased]: https://github.com/davindicode/otgcode/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/davindicode/otgcode/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/davindicode/otgcode/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/davindicode/otgcode/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/davindicode/otgcode/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/davindicode/otgcode/releases/tag/v0.1.0
