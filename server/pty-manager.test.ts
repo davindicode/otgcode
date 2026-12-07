@@ -37,7 +37,9 @@ vi.mock("node-pty", () => ({
   }),
 }));
 
+import { spawn } from "node-pty";
 import {
+  clipboardBin,
   createPty,
   getSessionIds,
   killPty,
@@ -317,5 +319,21 @@ describe("whose pty is whose", () => {
     expect(reattachPty(ptyKey("alice", "terminal-1"), "socket-a2", { onData: vi.fn(), onExit: vi.fn() })).toBe(
       "alice's build output",
     );
+  });
+});
+
+/**
+ * Which is where a copy inside a CLI goes: the shims shadow the host's tools
+ * only for terminals this server spawns, so it has to be this env and not the
+ * process's own.
+ */
+describe("what a spawned terminal has on PATH", () => {
+  it("finds the clipboard shims before the host's own tools", () => {
+    createPty("s1", "owner", { onData: () => {}, onExit: () => {} });
+
+    const env = vi.mocked(spawn).mock.calls.at(-1)?.[2]?.env as Record<string, string>;
+    expect(env.PATH.startsWith(`${clipboardBin()}:`)).toBe(true);
+    // Prepended, not replaced: the shell still needs everything else.
+    expect(env.PATH).toContain(process.env.PATH ?? "");
   });
 });

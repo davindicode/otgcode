@@ -1,0 +1,70 @@
+#!/bin/sh
+# Stand-in for the host's clipboard tools, on PATH inside OTG Code terminals
+# only — see `clipboardBin` in server/pty-manager.ts.
+#
+# A CLI that copies by shelling out to pbcopy, xclip, xsel or wl-copy writes to
+# the clipboard of the machine the server runs on. Nobody is sitting at that
+# machine. On macOS pbcopy even succeeds, so the text lands somewhere invisible
+# and nothing reports a problem. These names resolve here instead, and turn the
+# copy into the escape sequence the browser is already listening for.
+#
+# Linked as pbcopy, xclip, xsel and wl-copy; the name it was called by decides
+# how the arguments read.
+name=${0##*/}
+
+reads=0
+case "$name" in
+pbpaste | wl-paste) reads=1 ;;
+esac
+
+text=
+have_text=0
+skip=0
+for arg in "$@"; do
+	if [ "$skip" = 1 ]; then
+		skip=0
+		continue
+	fi
+	case "$arg" in
+	# `xclip -o`, `xsel --output`: asking to be told what is on the clipboard.
+	-o | -out | --output) reads=1 ;;
+	# Flags that take a value — which selection, which mime type, which
+	# display. Stepped over so the value is not read as text to copy.
+	-selection | -sel | -t | --type | -d | -display) skip=1 ;;
+	# Any other flag is about a distinction this does not have: there is one
+	# clipboard at the other end.
+	-*) ;;
+	*)
+		# wl-copy is the only one of these that takes its text as arguments
+		# rather than on stdin.
+		if [ "$name" = wl-copy ]; then
+			if [ "$have_text" = 1 ]; then text="$text $arg"; else
+				text=$arg
+				have_text=1
+			fi
+		fi
+		;;
+	esac
+done
+
+if [ "$reads" = 1 ]; then
+	echo "$name: OTG Code will not read the clipboard of the device you are on." >&2
+	echo "$name: copying out of here works; reading from there does not." >&2
+	exit 1
+fi
+
+[ "$have_text" = 1 ] || text=$(cat)
+
+# Inside tmux, the terminal this process is attached to *is* tmux, and tmux
+# does not pass an application's sequence outward unless `set-clipboard` is
+# `on` — measured, against its default of `external`. `load-buffer -w` is tmux
+# sending the sequence itself, which it does whatever that option says.
+if [ -n "$TMUX" ] && command -v tmux >/dev/null 2>&1; then
+	printf '%s' "$text" | tmux load-buffer -w - && exit 0
+fi
+
+# Otherwise OSC 52 straight to the terminal this process is attached to.
+if ! printf '\033]52;c;%s\a' "$(printf '%s' "$text" | base64 | tr -d '\n')" >/dev/tty 2>/dev/null; then
+	echo "$name: no terminal to copy through, so there is no browser to copy to." >&2
+	exit 1
+fi

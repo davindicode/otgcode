@@ -119,6 +119,7 @@ server/               Node backend
   security-headers.ts CSP and friends, on the app's pages but not the proxy
   presence.ts         one device per account, with takeover
   pty-manager.ts      node-pty terminal sessions
+  clipboard/          pbcopy/xclip/xsel/wl-copy, on PATH in those terminals only
   socket-handlers.ts  realtime terminal I/O
   cwd.ts              server-side CWD detection (/proc, lsof, tmux)
   cli.ts              terminal output, bind-address and private-network helpers

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import * as pty from "node-pty";
 
 function getDefaultShell(): string {
@@ -97,6 +98,48 @@ export function trimHeld(held: string): string {
   return held.slice(nl === -1 ? cut : nl + 1);
 }
 
+/**
+ * Where the clipboard stand-ins live, prepended to PATH for terminals this
+ * server spawns and nowhere else.
+ *
+ * A copy inside a CLI is meant for the terminal it is talking to, which here
+ * is a browser on another device. The ones that emit OSC 52 reach it already.
+ * The ones that shell out to pbcopy, xclip, xsel or wl-copy do not: on a
+ * headless host those are missing and the copy fails loudly, and on macOS
+ * pbcopy succeeds into a clipboard nobody is sitting in front of — which is
+ * the worse of the two, because nothing says so. These names resolve to a
+ * script that writes the escape sequence instead.
+ *
+ * Deliberately shadowing the real tools rather than deferring to them: in
+ * this app the clipboard that matters is the one on the device holding the
+ * session. PATH is set per spawn, so nothing outside these terminals sees it.
+ */
+export function clipboardBin(): string {
+  return join(import.meta.dirname, "clipboard");
+}
+
+/**
+ * The environment a terminal this server spawns gets.
+ *
+ * TMUX goes, for the reason the tmux lookups in `cwd.ts` and the tmux route
+ * drop it: the app may itself have been started from inside tmux, and the
+ * inherited value makes every shell here think it is in that session. A tmux
+ * tab then refuses to start — tmux will not nest without being told to — and
+ * a copy would be handed to the session the server was launched from rather
+ * than to the tab doing the copying.
+ *
+ * The clipboard shims go on the front of PATH, so a CLI that copies by
+ * shelling out reaches the browser rather than this machine — see
+ * `clipboardBin`.
+ */
+function terminalEnv(): Record<string, string> {
+  const env = { ...process.env } as Record<string, string>;
+  delete env.TMUX;
+  delete env.TMUX_PANE;
+  env.PATH = `${clipboardBin()}${delimiter}${process.env.PATH ?? ""}`;
+  return env;
+}
+
 const sessions = new Map<string, PtySession>();
 
 export function createPty(
@@ -132,7 +175,7 @@ export function createPty(
       cols: options.cols || 80,
       rows: options.rows || 24,
       cwd,
-      env: process.env as Record<string, string>,
+      env: terminalEnv(),
     });
   } catch (err) {
     console.error(`pty-manager: failed to spawn "${shell}" in "${cwd}":`, err);

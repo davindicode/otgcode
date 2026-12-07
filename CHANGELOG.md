@@ -114,6 +114,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line under it. "Your account" said who you were signed in as and what your
   shell runs as, which the account popup in the header already answers, so it
   is gone and Change password sits under Sign out there.
+- **A copy inside a CLI reaches your clipboard, not the host's.** "Copied!" in
+  an OAuth flow or a coding CLI is an OSC 52 escape sequence addressed to the
+  terminal the program is talking to, which is the browser — xterm has no
+  handler for it, so the sequence was dropped and the text went nowhere.
+  Scrolling back and selecting the screen by hand was the only way across.
+  Handled now, with a toast saying whether the browser let it through. Reads
+  are refused: a program asking what is already on your clipboard gets no
+  answer, since the host is on the far side of a tunnel.
+- **A CLI that copies through `pbcopy` or `xclip` reaches it as well.** Those,
+  `xsel` and `wl-copy` are on `PATH` inside the terminals this server spawns —
+  and nowhere else — resolving to a script that writes the same escape
+  sequence. They shadow the host's own tools deliberately: on a headless host
+  there was nothing to shadow and the copy failed, while on macOS `pbcopy`
+  succeeded into a clipboard nobody is sitting in front of, which is the worse
+  of the two for being silent. A read exits non-zero and says why, rather than
+  answering with nothing — or, as it turns out, hanging on stdin forever.
+  Inside tmux they ask tmux to send it, which it does whatever its
+  `set-clipboard` is; a CLI's *own* sequence in a tmux tab still needs
+  `set -s set-clipboard on`, because tmux keeps it to itself otherwise.
+- **A terminal no longer inherits `$TMUX` from the server.** If `./start.sh`
+  was itself run inside tmux, every shell it spawned believed it was in that
+  session: a tmux tab refused to start, since tmux will not nest without being
+  told to, and the tmux lookups elsewhere already dropped the variable for the
+  same reason.
 - **Keys and commands follow the host.** A keyboard button writes bytes into a
   pty on the machine the server runs on, so the browser never gets a say — but
   what the program there binds does vary, and so does which commands exist.
