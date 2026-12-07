@@ -146,6 +146,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ctrl+q` and `alt+q` under WSL rather than `alt+enter` and `alt+up`, and the
   commands keyboard drops `nvidia-smi` on macOS while `free -h` becomes
   `vm_stat` and `lscpu` a `sysctl`. Four entries, no per-platform tables.
+- **A CLI's slash commands line up with the selectors beside them.** They sit
+  in a scrolling box carrying 4px of shadow room underneath, and that padding
+  is part of what a centred row centres — so the chips sat 2px above the mode
+  and CLI selectors, and above the `+` and `edit` on their own line. Measured
+  in a browser, which is the only thing that can answer it, and `pnpm
+  verify:ui` measures it now.
 - **The keyboard's mode list is three, not eight.** A keyboard per CLI put
   claude, codex, agy, omp, pi and opencode in the same list as `main` and
   `git`, so the list grew with every CLI added and the one thing they share —

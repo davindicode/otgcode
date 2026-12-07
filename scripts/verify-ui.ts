@@ -413,6 +413,32 @@ async function main(): Promise<void> {
       JSON.stringify(forAdmin),
     );
     await admin.shot(join(SHOTS, "14-peer-admin.png"));
+
+    // ---- the keyboard, where a row is measured and not described ------
+    // A browser is the only thing that can say whether these line up: the
+    // chips sit in a scrolling box with 4px of shadow room under them, and
+    // that padding is part of what a centred row centres.
+    await press(admin, "Settings");
+    await wait(600);
+    await press(admin, "New tab");
+    await wait(600);
+    await admin.evaluate(`[...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Terminal")).click()`);
+    await wait(3000);
+    await press(admin, "keyboard");
+    await wait(700);
+    await press(admin, "main");
+    await press(admin, "coding");
+    await wait(600);
+    const row = await admin.evaluate<string>(`
+      (() => {
+        const chip = [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "/clear");
+        const sel = document.querySelector('button[aria-label="CLI: claude"]');
+        if (!chip || !sel) return JSON.stringify({ missing: !chip ? "chip" : "selector" });
+        const c = chip.getBoundingClientRect(), s = sel.getBoundingClientRect();
+        return JSON.stringify({ off: +((c.top + c.height / 2) - (s.top + s.height / 2)).toFixed(1) });
+      })()`);
+    check("a CLI's slash commands sit on the same line as the selectors beside them", /"off":0(\.0)?[,}]/.test(row), row);
+    await admin.shot(join(SHOTS, "15-coding-keyboard.png"));
   } finally {
     const noise = serverLog.split("\n").filter((line) => /error/i.test(line));
     if (noise.length) console.log(`\n  Server said:\n${noise.slice(-5).join("\n")}`);

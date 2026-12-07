@@ -74,7 +74,13 @@ export default function CommandChips({
 
       <div className={row ? "flex items-center gap-1" : "chip-rows flex flex-wrap items-center gap-1"}>
         <div
-          className={row ? "scroll-row flex min-w-0 flex-1 items-center gap-1" : "flex flex-wrap items-center gap-1"}
+          /* `-mb-1` cancels `.scroll-row`'s bottom padding for layout while
+             leaving it for the shadow. Without it the box is 4px taller than
+             what is in it, and this row centres that box — which put the
+             chips 2px above the selectors and the +/edit beside them. */
+          className={
+            row ? "scroll-row -mb-1 flex min-w-0 flex-1 items-center gap-1" : "flex flex-wrap items-center gap-1"
+          }
           onPointerDown={row ? dragScroll : undefined}
           onWheel={row ? wheelScroll : undefined}
         >
