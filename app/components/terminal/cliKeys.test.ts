@@ -21,13 +21,43 @@ describe("ctrl", () => {
 });
 
 describe("CLI key sets", () => {
-  it("sends a control code or an escape sequence, never a literal label", () => {
+  it("sends a control sequence, or the one character its label names", () => {
     for (const key of all) {
-      // Every one of these is a control sequence: nothing in a vendor set is
-      // meant to type a printable word into the prompt.
+      // What this is really guarding is a key whose sequence is its own label
+      // text — the opencode set was once written against the old TUI and sent
+      // words into the prompt. A control sequence is fine, and so is a single
+      // printable character whose label is that character: agy binds plain y
+      // and n for tool confirmations, the way tmux binds y for confirm-before.
+      // A label may name the character rather than equal it — Shift+A sends A —
+      // so the character has to be the one the label ends in. Case-sensitive,
+      // so a Ctrl+O that forgot its control code and sends "o" is still caught.
       // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point of the assertion
-      expect(key.key, key.label).toMatch(/^[\x00-\x1f\x7f]/);
+      const isControl = /^[\x00-\x1f\x7f]/.test(key.key);
+      const isNamedChar = key.key.length === 1 && key.label.endsWith(key.key);
+      expect(isControl || isNamedChar, `${key.label} sends ${JSON.stringify(key.key)}`).toBe(true);
     }
+  });
+
+  it("answers agy's tool confirmations, which are plain letters", () => {
+    // agy is the only one of the four that confirms with a letter rather than
+    // a numbered list you arrow through: `confirm.yes` and `confirm.no` are
+    // bound to y and n. Without these the keyboard could watch it ask for
+    // permission and have no way to answer.
+    const agy = CLI_VENDORS.find((v) => v.name === "agy");
+    expect(agy, "agy vendor").toBeDefined();
+    expect(agy?.keys.find((k) => k.label === "y")?.key).toBe("y");
+    expect(agy?.keys.find((k) => k.label === "n")?.key).toBe("n");
+  });
+
+  it("encodes agy's modified keys the way a terminal sends them", () => {
+    const agy = CLI_VENDORS.find((v) => v.name === "agy");
+    const key = (label: string) => agy?.keys.find((k) => k.label === label)?.key;
+    // Alt is ESC then the character; the arrows and Home/End take a CSI
+    // modifier parameter — 2 for shift, 5 for ctrl.
+    expect(key("Alt+J")).toBe("\x1bj");
+    expect(key("Shift+↑")).toBe("\x1b[1;2A");
+    expect(key("Ctrl+Home")).toBe("\x1b[1;5H");
+    expect(key("Shift+Tab")).toBe("\x1b[Z");
   });
 
   it("puts the leader first in a chord, so the CLI reads it as a prefix", () => {
@@ -98,5 +128,37 @@ describe("the keys shared by every program keyboard", () => {
     // `git log` and `git diff` both page, and the git keyboard had no keys at
     // all — only command chips — so there was no way to close one.
     expect(GIT_PAGER_KEYS.map((k) => k.key)).toContain("q");
+  });
+});
+
+describe("every CLI keyboard can answer what the CLI asks", () => {
+  // The recurring failure in this file and in the tmux keys is a keyboard that
+  // watches a prompt go up and cannot answer it. Each of these is the key the
+  // CLI's own docs name for approving a tool call.
+  const approval: Record<string, string> = {
+    agy: "y",
+    omp: "\x11", // Ctrl+Q
+  };
+
+  for (const [name, key] of Object.entries(approval)) {
+    it(`${name} can approve a pending tool call`, () => {
+      const vendor = CLI_VENDORS.find((v) => v.name === name);
+      expect(vendor, name).toBeDefined();
+      expect(vendor?.keys.map((k) => k.key)).toContain(key);
+    });
+  }
+
+  it("keeps in the shared set only what every CLI agrees on", () => {
+    // Ctrl+L was in here while it cleared in Claude, did nothing in opencode,
+    // opened pi's model picker and started omp's live voice mode. A key whose
+    // meaning changes per CLI belongs in the vendor sets, worded for each.
+    expect(CODE_COMMON_KEYS.map((k) => k.label)).toEqual(["Ctrl+C", "Ctrl+J"]);
+    for (const vendor of CLI_VENDORS) {
+      const ctrlL = vendor.keys.find((k) => k.label === "Ctrl+L");
+      // Either the vendor says what Ctrl+L does for it, or it does not offer
+      // the key at all — opencode binds it to nothing.
+      if (ctrlL) expect(ctrlL.title.length, vendor.name).toBeGreaterThan(10);
+    }
+    expect(CLI_VENDORS.find((v) => v.name === "opencode")?.keys.some((k) => k.label === "Ctrl+L")).toBe(false);
   });
 });
