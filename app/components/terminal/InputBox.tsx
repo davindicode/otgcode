@@ -4,12 +4,13 @@ import { apiPost } from "~/lib/api";
 import { readCommitDraft, writeCommitDraft } from "~/lib/drafts";
 import { errorMessage } from "~/lib/errors";
 import { shellQuote } from "~/lib/shell";
+import { useAuthStore } from "~/stores/authStore";
 import { isTabVisible, useTabsStore } from "~/stores/tabsStore";
 import { useTerminalStore } from "~/stores/terminalStore";
 import { showToast } from "~/stores/toastStore";
 import { useWorkspaceStore } from "~/stores/workspaceStore";
 import CommandChips, { type Chip } from "./CommandChips";
-import { CLI_VENDORS, CODE_COMMON_KEYS, CODE_NAV_KEYS, GIT_PAGER_KEYS, type QuickKey } from "./cliKeys";
+import { CLI_VENDORS, CODE_COMMON_KEYS, CODE_NAV_KEYS, forHost, GIT_PAGER_KEYS, type QuickKey } from "./cliKeys";
 import {
   COMBO_MODES,
   COMBO_SETS,
@@ -40,9 +41,21 @@ const TERMINAL_GROUPS: QuickKeyGroup[] = [
       { label: "top", key: "top\n", title: "Process monitor" },
       { label: "htop", key: "htop\n", title: "Interactive process monitor" },
       { label: "df -h", key: "df -h\n", title: "Disk usage" },
-      { label: "free -h", key: "free -h\n", title: "Memory usage" },
-      { label: "nvidia-smi", key: "nvidia-smi\n", title: "GPU status" },
-      { label: "lscpu", key: "lscpu\n", title: "CPU info" },
+      // The three that are Linux's. macOS answers the first two differently
+      // and has no answer at all for a GPU, so there is no button for it.
+      {
+        label: "free -h",
+        key: "free -h\n",
+        title: "Memory usage",
+        per: { macos: { label: "vm_stat", key: "vm_stat\n" } },
+      },
+      { label: "nvidia-smi", key: "nvidia-smi\n", title: "GPU status", per: { macos: null } },
+      {
+        label: "lscpu",
+        key: "lscpu\n",
+        title: "CPU info",
+        per: { macos: { label: "sysctl cpu", key: "sysctl -n machdep.cpu.brand_string\n" } },
+      },
       { label: "whoami", key: "whoami\n", title: "Current user" },
       { label: "uptime", key: "uptime\n", title: "System uptime" },
     ],
@@ -194,8 +207,13 @@ const KB_TAB = "__keyboard__";
  * What the keyboard's bottom row is showing. One list, because a modifier set,
  * a coding CLI and git are all "a bar of keys with something above it" — they
  * were four tabs duplicating the same two rows.
+ *
+ * Three entries, not one per CLI: `coding` picks the CLI in a second selector
+ * beside it, the way `main` picks its key set. Six vendors in this list made
+ * it eight long and buried `git` behind them, while the thing they have in
+ * common — a coding CLI's keyboard — had no name on screen.
  */
-type KbMode = "main" | `cli:${string}` | "git";
+type KbMode = "main" | "coding" | "git";
 
 /** The git form line, chosen the way a combo modifier is. */
 type GitForm = "commit" | "config";
@@ -237,6 +255,8 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
   const [kbMode, setKbMode] = useState<KbMode>("main");
   /** Which set of keys `main` is showing. Only it has sets. */
   const [keySet, setKeySet] = useState<ComboSet>("nav");
+  /** Which CLI `coding` is showing. Kept while you visit another mode. */
+  const [cliName, setCliName] = useState(CLI_VENDORS[0].name);
   const [gitForm, setGitForm] = useState<GitForm>("commit");
   /** Which window this tab's tmux client is on, as tmux reports it. */
   const [tmuxWindow, setTmuxWindow] = useState<string | null>(null);
@@ -268,6 +288,8 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
    * is on screen too, and its listing goes stale the same way.
    */
   const visible = useTabsStore((s) => isTabVisible(s, sessionId));
+  // Which keys and commands this host understands — see `forHost`.
+  const hostOs = useAuthStore((s) => s.hostOs);
 
   // Close vendor dropdown on outside click
 
@@ -395,17 +417,17 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
 
   const modeLabel = comboMode === "none" ? "" : (COMBO_MODES.find((m) => m.id === comboMode)?.label ?? "");
 
-  // One keyboard per thing you are typing at: the terminal itself, or a
-  // program with its own keys. Five options, where listing every key set here
-  // made nine and buried claude between function and symbols.
+  // One keyboard per thing you are typing at: the terminal itself, a coding
+  // CLI, or git. What each one is showing — a key set, a vendor, a git form —
+  // is a selector of its own to the right, so this list stays three long.
   const KB_MODES: { id: KbMode; label: string }[] = [
     { id: "main", label: "main" },
-    ...CLI_VENDORS.map((v) => ({ id: `cli:${v.name}` as KbMode, label: v.name })),
+    { id: "coding", label: "coding" },
     { id: "git", label: "git" },
   ];
   // Which keys `main` is showing, and nothing when another keyboard is up.
   const comboSet = kbMode === "main" ? keySet : null;
-  const vendor = kbMode.startsWith("cli:") ? CLI_VENDORS.find((v) => `cli:${v.name}` === kbMode) : undefined;
+  const vendor = kbMode === "coding" ? (CLI_VENDORS.find((v) => v.name === cliName) ?? CLI_VENDORS[0]) : undefined;
 
   /**
    * Keys for whichever program's keyboard is up — the shared ones first.
@@ -416,7 +438,7 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
    * answered without switching keyboards.
    */
   const programKeys: QuickKey[] | null = vendor
-    ? [...CODE_NAV_KEYS, ...CODE_COMMON_KEYS, ...vendor.keys]
+    ? forHost([...CODE_NAV_KEYS, ...CODE_COMMON_KEYS, ...vendor.keys], hostOs)
     : kbMode === "git"
       ? [...CODE_NAV_KEYS, ...GIT_PAGER_KEYS]
       : null;
@@ -686,7 +708,7 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
     ? []
     : isCmdsGroup
       ? [
-          ...activeStandardGroup.keys
+          ...forHost(activeStandardGroup.keys, hostOs)
             .filter((k) => !hiddenCommands.includes(k.label))
             .map((k) => ({ label: k.label, command: k.key, title: k.title })),
           ...customCommands.map((c) => ({
@@ -958,6 +980,16 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
                   </>
                 )}
 
+                {vendor && (
+                  <DropUpSelect
+                    name="CLI"
+                    tint="purple"
+                    value={vendor.name}
+                    options={CLI_VENDORS.map((v) => ({ id: v.name, label: v.name }))}
+                    onChange={setCliName}
+                  />
+                )}
+
                 {vendor &&
                   (() => {
                     const prefix = `${vendor.name}:`;
@@ -1076,7 +1108,7 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
 
                 {programKeys?.map((qk) => (
                   <button
-                    key={`${kbMode}-${qk.label}`}
+                    key={`${vendor?.name ?? kbMode}-${qk.label}`}
                     {...repeatProps(qk.key)}
                     disabled={!sessionId}
                     title={qk.title}

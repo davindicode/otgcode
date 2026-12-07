@@ -5,6 +5,13 @@ import { usePresenceStore } from "./presenceStore";
 
 export type Role = "admin" | "user";
 
+/**
+ * Which kind of host the server runs on, for the handful of keys and commands
+ * that differ by it. "linux" until the status call answers, which is the right
+ * guess to draw on: it is what every other host is a variation of here.
+ */
+export type HostOs = "linux" | "wsl" | "macos" | "windows";
+
 export interface Account {
   id: string;
   name: string;
@@ -28,6 +35,8 @@ interface AuthState {
   osUser: string;
   /** The host it runs on, to tell two OTGCode tabs apart. */
   host: string;
+  /** What it runs on — `hostOs` on the server says why this is here. */
+  hostOs: HostOs;
   /** When this session began, if there is one that says. */
   since: number | null;
   /**
@@ -87,6 +96,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   authenticated: false,
   account: null,
   osUser: "",
+  hostOs: "linux",
   host: "",
   since: null,
   instanceName: "",
@@ -102,6 +112,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         authenticated: boolean;
         account?: Account | null;
         osUser?: string;
+        hostOs?: HostOs;
         host?: string;
         since?: number | null;
         instanceName?: string;
@@ -112,6 +123,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         authenticated: data.authenticated,
         account: data.account ?? null,
         osUser: data.osUser || "",
+        hostOs: data.hostOs ?? "linux",
         host: data.host || "",
         since: typeof data.since === "number" ? data.since : null,
         instanceName: typeof data.instanceName === "string" ? data.instanceName : "",

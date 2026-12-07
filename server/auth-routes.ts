@@ -8,6 +8,7 @@ import {
   findUserById,
   findUserByName,
   hashPassword,
+  hostOs,
   instanceLabel,
   isLastAdmin,
   issueToken,
@@ -152,6 +153,10 @@ export function mountAuthRoutes(app: Express): void {
       // already tells the owner which instance they opened.
       osUser: user ? localUsername() : null,
       host: user ? hostname() : null,
+      // Which keys and which shell commands this host understands — see
+      // `hostOs`. Behind the sign-in with the rest of them: it narrows what
+      // the machine is.
+      hostOs: user ? hostOs() : null,
       // Shown before sign-in, on purpose: it is how you tell two instances
       // apart on a phone with several tabs open. It is a label an admin
       // chooses, not the OS username that used to be here — and it can be

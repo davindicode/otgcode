@@ -21,6 +21,8 @@ const TINTS = {
     value: "text-emerald-300 hover:text-emerald-200",
     ring: "ring-emerald-400/30",
   },
+  // The hue of the `claude` button this one governs, down in the key row.
+  purple: { name: "text-purple-400/60", value: "text-purple-300 hover:text-purple-200", ring: "ring-purple-400/30" },
 } as const;
 
 export default function DropUpSelect<T extends string>({
@@ -80,6 +82,10 @@ export default function DropUpSelect<T extends string>({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
+        /* The label sits outside the button, so without this a reader hears
+           "nav" and not what it selects — and three of these in a row sound
+           like three loose words. */
+        aria-label={name ? `${name}: ${current?.label}` : undefined}
         /* `relief` and a hairline in the selector's own hue, so the value reads
            as the button it is rather than as a coloured word in a sentence —
            the same raised control the command chips along this row use. The

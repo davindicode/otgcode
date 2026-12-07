@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
+import { homedir, hostname, release, userInfo } from "node:os";
 import { join } from "node:path";
 
 // OTG Code hands whoever reaches it a shell as the launching user, so an
@@ -48,6 +48,13 @@ export interface User {
   passwordHash: string;
   createdAt: number;
 }
+
+/**
+ * The host kinds anything in this app varies by. Mirrored in `authStore`,
+ * which re-declares the status payload the way it does every other field of
+ * it rather than reaching across the server boundary for a four-word union.
+ */
+export type HostOs = "linux" | "wsl" | "macos" | "windows";
 
 export interface AuthConfig {
   users: User[];
@@ -250,6 +257,24 @@ export function localUsername(): string {
   } catch {
     return "unknown";
   }
+}
+
+/**
+ * Which kind of host this is, for the few things that differ by it.
+ *
+ * The *host*, never the browser: a keyboard button writes bytes straight into
+ * a pty here, so no terminal on the phone gets a say in what they mean. What
+ * varies is what the program on this machine binds, and which of these
+ * commands exist on it.
+ *
+ * WSL answers for itself rather than as Linux, because the CLIs that vary
+ * their keys treat it as its own platform — the terminals Windows ships
+ * cannot send everything X11 can.
+ */
+export function hostOs(): HostOs {
+  if (process.platform === "darwin") return "macos";
+  if (process.platform === "win32") return "windows";
+  return release().toLowerCase().includes("microsoft") ? "wsl" : "linux";
 }
 
 // ---------------------------------------------------------------------------
