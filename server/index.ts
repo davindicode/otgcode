@@ -4,7 +4,7 @@ import express from "express";
 import { Server as SocketIOServer } from "socket.io";
 import { isPasswordEnabled } from "./auth.js";
 import { authGate, gateSocketIO, mountAuthRoutes } from "./auth-routes.js";
-import { dim, localAddresses } from "./cli.js";
+import { dim, isLoopbackHost, localAddresses } from "./cli.js";
 import { mountCwdRoute } from "./cwd.js";
 import { gatePresence } from "./presence.js";
 import { mountProxy } from "./proxy.js";
@@ -15,6 +15,20 @@ import { mountUploadRoutes } from "./uploads.js";
 import { mountZipRoute } from "./zip.js";
 
 const PORT = parseInt(process.env.OTG_PORT || "7777", 10);
+/**
+ * Which interfaces to listen on. Unset binds all of them, which is what this
+ * has always done and what the quick tunnel wants.
+ *
+ * Set it to `127.0.0.1` and the app is reachable only from the machine itself,
+ * which is the point: an `ssh -L` forward, a Tailscale or WireGuard interface,
+ * or a named tunnel then becomes the only way in, and the port is not sitting
+ * open on whatever café network the laptop joined. `undefined` rather than a
+ * default string because Node treats the two differently from how it looks —
+ * an omitted host and an explicit `undefined` bind the same `::`, but any
+ * string we invented as a default would not.
+ */
+const HOST = process.env.OTG_HOST || undefined;
+
 const useTunnel = process.argv.includes("--tunnel");
 
 async function main() {
@@ -132,12 +146,18 @@ async function main() {
   const passwordOn = isPasswordEnabled();
 
   await new Promise<void>((ready) => {
-    httpServer.listen(PORT, () => {
+    httpServer.listen(PORT, HOST, () => {
       console.log(`\n  ${dim(`OTG Code running on http://localhost:${PORT}`)}`);
       // On the same network this skips DNS and Cloudflare entirely, which is
       // both faster and immune to a fresh tunnel hostname's resolver lag.
-      for (const address of localAddresses(PORT)) {
-        console.log(dim(`  On this network:    ${address}`));
+      // Not when bound to loopback: those addresses would refuse the
+      // connection, and printing them as the way in is worse than silence.
+      if (!isLoopbackHost(HOST)) {
+        for (const address of localAddresses(PORT)) {
+          console.log(dim(`  On this network:    ${address}`));
+        }
+      } else {
+        console.log(dim(`  Bound to ${HOST} — reachable from this machine only`));
       }
       console.log(
         passwordOn

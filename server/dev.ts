@@ -10,6 +10,9 @@ import { registerSocketHandlers } from "./socket-handlers.js";
 import { mountUploadRoutes } from "./uploads.js";
 
 const PORT = parseInt(process.env.OTG_PORT || "7777", 10);
+// Same meaning as in index.ts, so a loopback-only setup can be developed
+// against rather than only run.
+const HOST = process.env.OTG_HOST || undefined;
 
 async function main() {
   const app = express();
@@ -84,8 +87,8 @@ async function main() {
     }
   });
 
-  httpServer.listen(PORT, () => {
-    console.log(`\n  OTG Code dev server running on http://localhost:${PORT}\n`);
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`\n  OTG Code dev server running on http://localhost:${PORT}${HOST ? ` (bound to ${HOST})` : ""}\n`);
   });
 }
 

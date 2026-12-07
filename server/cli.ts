@@ -41,6 +41,19 @@ export function localAddresses(port: number): string[] {
 }
 
 /**
+ * Whether a bound host can only be reached from this machine.
+ *
+ * Decides one thing: whether to print the "On this network:" addresses. Those
+ * come from the machine's interfaces rather than from what we bound, so when
+ * bound to loopback every one of them is wrong — a LAN address that refuses
+ * the connection, printed as if it were the way in.
+ */
+export function isLoopbackHost(host: string | undefined): boolean {
+  if (!host) return false;
+  return /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/.test(host);
+}
+
+/**
  * Check the tunnel actually serves this app before the user goes looking.
  *
  * This runs from the host, so it proves cloudflared is routing to us — it
