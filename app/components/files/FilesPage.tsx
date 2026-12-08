@@ -302,50 +302,64 @@ function FileSessionView({ session }: { session: FileSession }) {
   };
 
   const handleDelete = (entry: FileEntry) => setDialog({ type: "delete", entry });
-  const confirmDelete = async () => {
-    if (dialog?.type !== "delete") return;
-    const { name } = dialog.entry;
-    const path = fullPath(name);
+  /**
+   * Delete a set of entries, one spinner each.
+   *
+   * They go together rather than in turn: every row then clears as its own
+   * request lands, instead of the selection draining top to bottom while the
+   * rest of it sits there looking stuck. No concurrency limit — a selection is
+   * a handful of taps, and the browser's own cap on requests to one origin is
+   * already the throttle. Uploads stay sequential for the opposite reason:
+   * they are bandwidth-bound, and running them together only makes every
+   * progress bar crawl.
+   */
+  const runDeletes = async (names: string[]) => {
     const dir = cwd;
-    setDialog(null);
-    markDeleting([path], true);
-    try {
-      await apiPost("/api/files/delete", { path });
-    } catch (err: unknown) {
-      showToast(errorMessage(err, `Could not delete "${name}"`));
-    } finally {
-      markDeleting([path], false);
+    markDeleting(
+      names.map((name) => fullPath(name)),
+      true,
+    );
+    const refusals = (
+      await Promise.all(
+        names.map(async (name) => {
+          try {
+            await apiPost("/api/files/delete", { path: fullPath(name) });
+            return null;
+          } catch (err: unknown) {
+            return errorMessage(err, `Could not delete "${name}"`);
+          } finally {
+            markDeleting([fullPath(name)], false);
+          }
+        }),
+      )
+    ).filter((reason): reason is string => reason !== null);
+    // The first refusal is almost always the reason for all of them — one
+    // unwritable directory — and is what the person can act on.
+    if (refusals.length > 0) {
+      showToast(
+        refusals.length === names.length
+          ? refusals[0]
+          : `${refusals[0]} — ${refusals.length} of ${names.length} not deleted`,
+      );
     }
     await refreshIfStillIn(dir);
   };
 
+  const confirmDelete = async () => {
+    if (dialog?.type !== "delete") return;
+    const { name } = dialog.entry;
+    setDialog(null);
+    await runDeletes([name]);
+  };
+
   const confirmDeleteMany = async () => {
     if (dialog?.type !== "deleteMany") return;
-    const paths = dialog.entries.map((entry) => fullPath(entry.name));
-    const dir = cwd;
+    const names = dialog.entries.map((entry) => entry.name);
     setDialog(null);
     // Select mode ends now rather than at the end: its selection is about to
     // stop existing, and the rows it covered are the ones wearing a spinner.
     exitSelectMode();
-    markDeleting(paths, true);
-    let failed = 0;
-    let reason = "";
-    for (const path of paths) {
-      try {
-        await apiPost("/api/files/delete", { path });
-      } catch (err: unknown) {
-        failed++;
-        // The first refusal is almost always the reason for all of them —
-        // one unwritable directory — and is what the person can act on.
-        reason = reason || errorMessage(err);
-      } finally {
-        markDeleting([path], false);
-      }
-    }
-    if (failed > 0) {
-      showToast(failed === paths.length ? reason : `${reason} — ${failed} of ${paths.length} not deleted`);
-    }
-    await refreshIfStillIn(dir);
+    await runDeletes(names);
   };
 
   const handleRename = (entry: FileEntry) => {

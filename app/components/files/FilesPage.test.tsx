@@ -11,6 +11,7 @@ const { useFileStore } = await import("~/stores/fileStore");
 const { useToastStore } = await import("~/stores/toastStore");
 
 const ENTRY = { name: "big", isDirectory: true, size: 0, modified: "", permissions: "drwxr-xr-x" };
+const SIBLINGS = ["one", "two", "three"].map((name) => ({ ...ENTRY, name }));
 
 /** Hands out a promise plus the lever that settles it, so a request can be held open. */
 function deferred<T>() {
@@ -29,6 +30,23 @@ async function setup() {
   // The first render reads the directory; wait for the row it produces.
   await screen.findByText("big");
   return view;
+}
+
+/** Select everything, then walk the group menu to its delete dialog. */
+async function openGroupDeleteDialog(count: number) {
+  await act(async () => {
+    screen.getByText("Select").click();
+  });
+  await act(async () => {
+    screen.getByText("All").click();
+  });
+  await act(async () => {
+    screen.getByTitle("Actions on selected").click();
+  });
+  await act(async () => {
+    within(screen.getByRole("menu")).getByText("Delete").click();
+  });
+  return screen.getByRole("heading", { name: `Delete ${count} items` }).parentElement as HTMLElement;
 }
 
 /** Walk the row's menu to the delete dialog, the way a tap does. */
@@ -100,6 +118,39 @@ describe("FilesPage", () => {
     });
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes a selection all at once, not one row after another", async () => {
+    global.fetch = vi.fn(async () => ({ json: async () => ({ dir: "/tmp", entries: SIBLINGS }) })) as never;
+    const held = SIBLINGS.map(() => deferred<void>());
+    let call = 0;
+    apiPost.mockImplementation(() => held[call++].promise);
+
+    const id = useFileStore.getState().createSession("files-test", "Explorer", "/tmp");
+    render(<FilesPage sessionId={id} />);
+    await screen.findByText("one");
+    const dialog = await openGroupDeleteDialog(SIBLINGS.length);
+
+    await act(async () => {
+      within(dialog)
+        .getByRole("button", { name: `Delete ${SIBLINGS.length}` })
+        .click();
+    });
+
+    // Every request is out before any of them has answered, and every row
+    // says so — sequentially, only the first would have been asked for.
+    expect(apiPost).toHaveBeenCalledTimes(SIBLINGS.length);
+    for (const { name } of SIBLINGS) {
+      expect(screen.getByText(name).closest("[data-entry-dir]")).toHaveAttribute("aria-busy", "true");
+    }
+
+    // And each row clears on its own answer rather than waiting for the rest.
+    await act(async () => {
+      held[1].settle();
+      await held[1].promise;
+    });
+    expect(screen.getByText("two").closest("[data-entry-dir]")).not.toHaveAttribute("aria-busy");
+    expect(screen.getByText("one").closest("[data-entry-dir]")).toHaveAttribute("aria-busy", "true");
   });
 
   it("thaws the row when the delete is refused", async () => {
