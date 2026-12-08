@@ -266,8 +266,10 @@ box** does not — see above. Quick keys and the slash-command chips go as keys.
   the destination picker. Either way a move refuses to overwrite, to put a
   folder inside itself, or to land where it already is, and copies rather than
   renames across filesystems
-- **A slow delete or move says so.** The dialog closes the moment you confirm
-  and the explorer freezes under a `Deleting…` / `Moving…` spinner until the new
+- **A slow delete or move says so.** The dialog closes the moment you confirm.
+  A delete spins on the rows it is removing and takes nothing else away, so a
+  recursive delete of something large can run while you carry on elsewhere in
+  the tree; a move freezes the explorer under a `Moving…` spinner until the new
   listing is in — one confirmation, one operation
 - Row menu on right-click, or by holding a row and letting go; file paths stay
   selectable and scrollable

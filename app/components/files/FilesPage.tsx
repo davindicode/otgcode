@@ -89,13 +89,18 @@ function FileSessionView({ session }: { session: FileSession }) {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState(false);
-  // What a mutating op (delete/move/rename/create) is doing, for as long as it
+  // What a mutating op (move/rename/create) is doing, for as long as it
   // and its post-action reload run. Folded into `busy` so the explorer stays
   // frozen until the new tree is loaded — navigation can't slip in and then get
-  // reset to cwd. It carries a label rather than a flag because deleting a deep
-  // tree or moving something large takes long enough that a frozen explorer
-  // with nothing to say reads as the app having dropped the tap.
+  // reset to cwd. It carries a label rather than a flag because moving
+  // something large takes long enough that a frozen explorer with nothing to
+  // say reads as the app having dropped the tap.
   const [opLabel, setOpLabel] = useState<string | null>(null);
+  // Full paths of the entries whose delete is still running, which is the one
+  // op that can take as long as the tree is deep. It marks its own rows and
+  // leaves the rest of the explorer alone: freezing everything behind a single
+  // label meant a recursive delete of anything large looked like a hang.
+  const [deleting, setDeleting] = useState<Set<string>>(new Set());
   // Set while the explorer is being used to pick a destination for an entry.
   // `originCwd` is where the move started, so Cancel can put the user back.
   const [moveSource, setMoveSource] = useState<{ name: string; path: string; originCwd: string } | null>(null);
@@ -128,6 +133,25 @@ function FileSessionView({ session }: { session: FileSession }) {
   };
 
   const fullPath = (name: string) => (cwd === "/" ? `/${name}` : `${cwd}/${name}`);
+
+  const markDeleting = (paths: string[], on: boolean) =>
+    setDeleting((prev) => {
+      const next = new Set(prev);
+      for (const path of paths) {
+        if (on) next.add(path);
+        else next.delete(path);
+      }
+      return next;
+    });
+
+  // Reload after an op that ran for a while, but only if the person is still
+  // looking at the directory it ran in. They are free to walk the tree while
+  // something is being deleted, and pulling them back to where they pressed
+  // Delete is not a refresh. The live cwd is read from the store rather than
+  // the closure, which still holds the one captured when the op started.
+  const refreshIfStillIn = async (dir: string) => {
+    if (useFileStore.getState().sessions[id]?.cwd === dir) await refresh();
+  };
 
   const handleCopyPath = (entry: FileEntry) => {
     copyText(fullPath(entry.name));
@@ -281,40 +305,47 @@ function FileSessionView({ session }: { session: FileSession }) {
   const confirmDelete = async () => {
     if (dialog?.type !== "delete") return;
     const { name } = dialog.entry;
+    const path = fullPath(name);
+    const dir = cwd;
     setDialog(null);
-    await withBusy(`Deleting ${name}...`, async () => {
-      try {
-        await apiPost("/api/files/delete", { path: fullPath(name) });
-        await refresh();
-      } catch (err: unknown) {
-        showToast(errorMessage(err, `Could not delete "${name}"`));
-      }
-    });
+    markDeleting([path], true);
+    try {
+      await apiPost("/api/files/delete", { path });
+    } catch (err: unknown) {
+      showToast(errorMessage(err, `Could not delete "${name}"`));
+    } finally {
+      markDeleting([path], false);
+    }
+    await refreshIfStillIn(dir);
   };
 
   const confirmDeleteMany = async () => {
     if (dialog?.type !== "deleteMany") return;
-    const items = dialog.entries;
+    const paths = dialog.entries.map((entry) => fullPath(entry.name));
+    const dir = cwd;
     setDialog(null);
-    await withBusy(`Deleting ${items.length} item${items.length === 1 ? "" : "s"}...`, async () => {
-      let failed = 0;
-      let reason = "";
-      for (const entry of items) {
-        try {
-          await apiPost("/api/files/delete", { path: fullPath(entry.name) });
-        } catch (err: unknown) {
-          failed++;
-          // The first refusal is almost always the reason for all of them —
-          // one unwritable directory — and is what the person can act on.
-          reason = reason || errorMessage(err);
-        }
+    // Select mode ends now rather than at the end: its selection is about to
+    // stop existing, and the rows it covered are the ones wearing a spinner.
+    exitSelectMode();
+    markDeleting(paths, true);
+    let failed = 0;
+    let reason = "";
+    for (const path of paths) {
+      try {
+        await apiPost("/api/files/delete", { path });
+      } catch (err: unknown) {
+        failed++;
+        // The first refusal is almost always the reason for all of them —
+        // one unwritable directory — and is what the person can act on.
+        reason = reason || errorMessage(err);
+      } finally {
+        markDeleting([path], false);
       }
-      if (failed > 0) {
-        showToast(failed === items.length ? reason : `${reason} — ${failed} of ${items.length} not deleted`);
-      }
-      exitSelectMode();
-      await refresh();
-    });
+    }
+    if (failed > 0) {
+      showToast(failed === paths.length ? reason : `${reason} — ${failed} of ${paths.length} not deleted`);
+    }
+    await refreshIfStillIn(dir);
   };
 
   const handleRename = (entry: FileEntry) => {
@@ -671,6 +702,10 @@ function FileSessionView({ session }: { session: FileSession }) {
     }
   };
 
+  // By full path, so navigating into a sibling directory during a long delete
+  // does not put a spinner on a different entry that happens to share a name.
+  const deletingNames = new Set(entries.filter((e) => deleting.has(fullPath(e.name))).map((e) => e.name));
+
   return (
     <div
       className="relative flex-1 flex flex-col min-h-0"
@@ -708,6 +743,7 @@ function FileSessionView({ session }: { session: FileSession }) {
           movingName={moveSource && moveSource.originCwd === cwd ? moveSource.name : null}
           selectMode={selectMode}
           selectedNames={selected}
+          deletingNames={deletingNames}
           onToggleSelect={toggleSelect}
           uploadQueue={uploadQueue}
           cancelUpload={cancelUpload}

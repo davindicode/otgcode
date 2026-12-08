@@ -51,7 +51,10 @@ beforeEach(() => {
 });
 
 describe("FilesPage", () => {
-  it("closes the dialog and freezes the explorer for the whole delete", async () => {
+  /** The row for `big`, so its busy state can be read off it. */
+  const row = () => screen.getByText("big").closest("[data-entry-dir]") as HTMLElement;
+
+  it("spins the row it is deleting and leaves the rest of the explorer alone", async () => {
     const held = deferred<void>();
     apiPost.mockReturnValue(held.promise);
     await setup();
@@ -61,23 +64,23 @@ describe("FilesPage", () => {
       within(dialog).getByRole("button", { name: "Delete" }).click();
     });
 
-    // The button that asked for it is gone, so it cannot be pressed twice, and
-    // the explorer says what it is doing instead of accepting the tap silently.
+    // The button that asked for it is gone, so it cannot be pressed twice; the
+    // row says what is happening to it; and nothing else is taken away, which
+    // is the whole point — a recursive delete can run for a long time.
     expect(screen.queryByRole("heading", { name: "Delete" })).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Deleting big...");
-    expect(screen.getByTitle("New folder")).toBeDisabled();
+    expect(row()).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTitle("New folder")).not.toBeDisabled();
 
     await act(async () => {
       held.settle();
       await held.promise;
     });
-    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
     expect(apiPost).toHaveBeenCalledTimes(1);
-    // Frozen until the new tree is in: the initial read, then the reload.
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(row()).not.toHaveAttribute("aria-busy");
   });
 
-  it("thaws the explorer when the delete is refused", async () => {
+  it("does not pull the explorer back to where the delete started", async () => {
     const held = deferred<void>();
     apiPost.mockReturnValue(held.promise);
     await setup();
@@ -85,14 +88,36 @@ describe("FilesPage", () => {
     await act(async () => {
       within(dialog).getByRole("button", { name: "Delete" }).click();
     });
+
+    // They walked off while it ran. The listing they are looking at now is
+    // already right, and reloading /tmp over it would move them.
+    act(() => {
+      useFileStore.getState().updateSession("files-test", { cwd: "/elsewhere" });
+    });
+    await act(async () => {
+      held.settle();
+      await held.promise;
+    });
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("thaws the row when the delete is refused", async () => {
+    const held = deferred<void>();
+    apiPost.mockReturnValue(held.promise);
+    await setup();
+    const dialog = await openDeleteDialog();
+    await act(async () => {
+      within(dialog).getByRole("button", { name: "Delete" }).click();
+    });
+    expect(row()).toHaveAttribute("aria-busy", "true");
 
     await act(async () => {
       held.fail(new Error("Permission denied"));
       await held.promise.catch(() => {});
     });
 
-    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
-    expect(screen.getByTitle("New folder")).not.toBeDisabled();
+    await waitFor(() => expect(row()).not.toHaveAttribute("aria-busy"));
     expect(useToastStore.getState().toasts[0].message).toContain("Permission denied");
   });
 });
