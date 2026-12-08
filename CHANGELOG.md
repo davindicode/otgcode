@@ -221,6 +221,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after each navigation, which on a loaded machine left it typing into the
   "Loading OTG Code" splash. It now waits for the page to paint and for the
   app to have replaced that splash.
+- **Deleting a folder looked like the explorer had hung.** Confirming it froze
+  the whole tab behind one small banner at the top, which a recursive delete of
+  anything large sat under for as long as it took. The rows being removed now
+  spin in place, labelled, while everything else stays live — browsing,
+  uploading, deleting something else — and the listing reloads afterwards only
+  if you are still in the directory you started the delete in. A selection goes
+  out in one go rather than in turn, so its rows clear as each one lands
+  instead of draining from the top.
 - **Signing in could land you straight back on the lock screen.** Any 401 from
   our own API is read as "your session ended", which is right for an expiry
   and wrong for a request that left before the session began — a queued

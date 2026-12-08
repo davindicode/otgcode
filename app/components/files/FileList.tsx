@@ -44,6 +44,8 @@ interface FileListProps {
   movingName?: string | null;
   selectMode?: boolean;
   selectedNames?: Set<string>;
+  /** Names whose delete is still running: those rows spin and go untouchable. */
+  deletingNames?: Set<string>;
   onToggleSelect?: (entry: FileEntry) => void;
   uploadQueue?: UploadFile[];
   cancelUpload?: (index: number) => void;
@@ -82,6 +84,7 @@ export default function FileList({
   movingName = null,
   selectMode = false,
   selectedNames,
+  deletingNames,
   onToggleSelect,
   uploadQueue,
   cancelUpload,
@@ -353,6 +356,7 @@ export default function FileList({
       <div className={disabled ? "pointer-events-none opacity-50" : ""}>
         {entries.map((entry) => {
           const isSelected = selectMode && !!selectedNames?.has(entry.name);
+          const isDeleting = !!deletingNames?.has(entry.name);
           const menuOpen = isButtonMenuFor(menu, entry);
           const isMoving = moveMode && entry.name === movingName;
           // The row a drag is over, and the row it picked up. The target wears
@@ -369,7 +373,10 @@ export default function FileList({
               key={entry.name}
               data-entry-dir={entry.isDirectory ? entry.name : undefined}
               onPointerDown={(e) => startDrag(e, entry)}
+              aria-busy={isDeleting || undefined}
               className={`w-full flex items-center border-b border-line-soft ${
+                isDeleting ? "opacity-50 pointer-events-none" : ""
+              } ${
                 isMoving || isTarget
                   ? "bg-blue-600/25 ring-1 ring-inset ring-blue-500/60"
                   : isSelected
@@ -386,9 +393,12 @@ export default function FileList({
                   rowDisabled ? "opacity-45 cursor-default" : "hover:bg-raised active:bg-raised"
                 }`}
               >
-                {/* Icon */}
-                <span className="text-lg shrink-0">
-                  {entry.isDirectory ? (
+                {/* Icon, or a spinner while this row is being deleted. Fixed
+                    box so the smaller spinner does not shift the name along. */}
+                <span className="shrink-0 w-5 h-5 flex items-center justify-center">
+                  {isDeleting ? (
+                    <span className="spinner spinner-sm" aria-hidden="true" />
+                  ) : entry.isDirectory ? (
                     <svg className="w-5 h-5 text-yellow-500" fill="currentColor" viewBox="0 0 20 20">
                       <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
                     </svg>
@@ -408,6 +418,9 @@ export default function FileList({
                   {entry.name}
                 </span>
                 {isMoving && <span className="shrink-0 text-[10px] text-blue-300 uppercase tracking-wide">moving</span>}
+                {isDeleting && (
+                  <span className="shrink-0 text-[10px] text-ink-faint uppercase tracking-wide">deleting</span>
+                )}
                 {/* Size */}
                 {!entry.isDirectory && (
                   <span className="text-xs text-ink-faint shrink-0">{formatSize(entry.size)}</span>
