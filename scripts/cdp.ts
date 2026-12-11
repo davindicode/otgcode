@@ -164,7 +164,18 @@ export async function launch(port: number, profileDir: string): Promise<Browser>
       evaluate,
       goto: async (url: string) => {
         await cmd("Page.navigate", { url });
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+        // Until it has painted, rather than for a fixed 1.2s: that number was
+        // enough on an idle machine and not on a busy one, where the first
+        // thing a step did was read `.focus()` off a null. The app renders
+        // text, so text on the page is the signal that it is there.
+        for (let attempt = 0; attempt < 60; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          const painted = await evaluate<boolean>(
+            `document.readyState === "complete" && (document.body?.innerText ?? "").trim().length > 0`,
+          );
+          if (painted) return;
+        }
+        throw new Error(`${label}: ${url} never painted anything`);
       },
       shot: async (path: string) => {
         const { data } = (await cmd("Page.captureScreenshot")) as { data: string };

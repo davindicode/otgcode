@@ -201,6 +201,17 @@ const TMUX_GROUPS: { label: string; keys: QuickKey[] }[] = [
 ];
 
 const TMUX_TAB = "__tmux__";
+
+/**
+ * Keys that scroll the pane rather than being sent to it.
+ *
+ * Claude Code and Codex keep no screen of their own — they print into the
+ * terminal's ordinary scrollback — so nothing written to the pty scrolls
+ * them, and the thing holding that history is the terminal. A NUL-prefixed
+ * label is a sequence no key produces, so `handleQuickKey` can tell these
+ * two apart from the hundreds that really are bytes.
+ */
+const PANE_SCROLL = { up: "\0pane-up", down: "\0pane-down" };
 const KB_TAB = "__keyboard__";
 
 /**
@@ -348,7 +359,12 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
    */
   const handleQuickKey = useCallback(
     (key: string) => {
-      if (sessionId) sendInput(sessionId, key);
+      if (!sessionId) return;
+      if (key === PANE_SCROLL.up || key === PANE_SCROLL.down) {
+        useTerminalStore.getState().sessions[sessionId]?.terminal?.scrollPages(key === PANE_SCROLL.up ? -1 : 1);
+        return;
+      }
+      sendInput(sessionId, key);
     },
     [sessionId, sendInput],
   );
@@ -437,8 +453,36 @@ export default function InputBox({ sessionId }: { sessionId: string }) {
    * that opened an editor or a `push` that asked for a name could not be
    * answered without switching keyboards.
    */
+  /**
+   * Scrolling for a CLI that has no transcript of its own to scroll.
+   *
+   * Four of the six draw on the alternate screen and carry their own paging
+   * keys — see `PAGE_KEYS` in `cliKeys`. Claude Code and Codex do not, so
+   * what holds their history is tmux on a tmux tab and the browser's terminal
+   * on a plain one, and this is the only set here aimed at something other
+   * than the program. Without it the two most-used CLIs were the two their
+   * own keyboard could not scroll, and reading back meant switching to the
+   * main keyboard mid-answer.
+   */
+  const scrollbackKeys: QuickKey[] = tmuxSession
+    ? [
+        // tmux holds it, and its scrollback is a mode you enter. The same
+        // keys as `main`'s scroll group, because it is the same scrollback.
+        { label: "[ scroll", key: "\x02[", title: "Open tmux's scrollback — this CLI keeps none of its own" },
+        { label: "PgUp", key: "\x1b[5~", title: "Page up, once the scrollback is open" },
+        { label: "PgDn", key: "\x1b[6~", title: "Page down" },
+        { label: "q exit", key: "q", title: "Leave the scrollback" },
+      ]
+    : [
+        { label: "PgUp", key: PANE_SCROLL.up, title: "Page up through this pane's output" },
+        { label: "PgDn", key: PANE_SCROLL.down, title: "Page down through this pane's output" },
+      ];
+
   const programKeys: QuickKey[] | null = vendor
-    ? forHost([...CODE_NAV_KEYS, ...CODE_COMMON_KEYS, ...vendor.keys], hostOs)
+    ? forHost(
+        [...CODE_NAV_KEYS, ...CODE_COMMON_KEYS, ...(vendor.altScreen ? [] : scrollbackKeys), ...vendor.keys],
+        hostOs,
+      )
     : kbMode === "git"
       ? [...CODE_NAV_KEYS, ...GIT_PAGER_KEYS]
       : null;

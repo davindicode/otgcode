@@ -7,6 +7,7 @@ vi.mock("~/lib/api", () => ({ apiPost: vi.fn(async () => ({})) }));
 
 const { default: InputBox } = await import("~/components/terminal/InputBox");
 const { useAuthStore } = await import("~/stores/authStore");
+const { useTerminalStore } = await import("~/stores/terminalStore");
 
 /** The keyboard drawer, open, for the tab `t1`. */
 async function keyboard() {
@@ -94,5 +95,56 @@ describe("keys the host spells differently", () => {
     expect(screen.queryByRole("button", { name: "nvidia-smi" })).toBeNull();
     expect(screen.queryByRole("button", { name: "free -h" })).toBeNull();
     expect(screen.getByRole("button", { name: "vm_stat" })).toBeInTheDocument();
+  });
+});
+
+/**
+ * Claude Code and Codex print into the terminal's own scrollback instead of
+ * taking the alternate screen, so no key sent to them scrolls anything. Their
+ * keyboard reaches for whatever is holding that history instead.
+ */
+describe("scrolling a CLI that keeps no screen of its own", () => {
+  const sendInput = vi.fn();
+
+  function pane(session: Record<string, unknown>) {
+    useTerminalStore.setState({ sessions: { t1: session } as never, sendInput });
+  }
+
+  beforeEach(() => {
+    sendInput.mockReset();
+  });
+
+  it("scrolls the pane itself for claude on a plain tab", async () => {
+    const scrollPages = vi.fn();
+    pane({ terminal: { scrollPages } });
+    await keyboard();
+    await choose("main", "coding");
+
+    await userEvent.click(screen.getByRole("button", { name: "PgUp" }));
+    // The pane moves and the program is told nothing: it would ignore the
+    // sequence anyway, and a key it ignores is a button that does nothing.
+    expect(scrollPages).toHaveBeenCalledWith(-1);
+    expect(sendInput).not.toHaveBeenCalled();
+  });
+
+  it("opens tmux's scrollback instead when the tab is attached to one", async () => {
+    pane({ terminal: { scrollPages: vi.fn() }, tmuxSession: "work" });
+    await keyboard();
+    await choose("main", "coding");
+
+    await userEvent.click(screen.getByRole("button", { name: "[ scroll" }));
+    expect(sendInput).toHaveBeenCalledWith("t1", "\x02[");
+  });
+
+  it("leaves the paging to omp, which has a transcript of its own", async () => {
+    const scrollPages = vi.fn();
+    pane({ terminal: { scrollPages } });
+    await keyboard();
+    await choose("main", "coding");
+    await choose("CLI: claude", "omp");
+
+    await userEvent.click(screen.getByRole("button", { name: "PgUp" }));
+    expect(sendInput).toHaveBeenCalledWith("t1", "\x1b[5~");
+    expect(scrollPages).not.toHaveBeenCalled();
   });
 });

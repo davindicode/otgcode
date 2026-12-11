@@ -103,6 +103,37 @@ export const GIT_PAGER_KEYS: QuickKey[] = [
 ];
 
 /**
+ * Paging back through a CLI's own transcript, without leaving its keyboard.
+ *
+ * Only four of the six have one to page. Which they are was measured rather
+ * than assumed — each CLI was started on a pty and watched for `CSI ?1049h`,
+ * the request for the alternate screen. agy, omp, pi and opencode take it, so
+ * the history is theirs and only their own bindings move it. Claude Code and
+ * Codex do not: they print into the terminal's ordinary scrollback, where no
+ * key sent to the program scrolls anything — Claude's input handler drops
+ * PageUp and PageDown explicitly. `InputBox` gives those two the scrollback's
+ * own controls instead, which is why neither has keys here.
+ *
+ * Every sequence below is the default the installed build binds, read out of
+ * its own table: pi's `docs/keybindings.md` (`tui.altScreen.*`), omp's
+ * `app-keybindings.ts` (`app.transcript.*`) and opencode's keybind defaults
+ * (`messages_*`). agy's two are the only inferred ones — it names
+ * `navigation.page_up` and `navigation.page_down` as rebindable actions and
+ * carries the stock viewport help text, `b/pgup` and `f/pgdn` — and a page
+ * key that turns out to be bound elsewhere scrolls nothing rather than doing
+ * something else, which is why inference is tolerable here and is not for a
+ * key like Ctrl+L.
+ *
+ * Nothing here is spelled by hand: `comboSequence` already decides how a
+ * modifier rides on PgUp or an arrow, and a second spelling of that is a
+ * second thing to get wrong.
+ */
+const PAGE_KEYS: QuickKey[] = [
+  { label: "PgUp", key: comboSequence("PgUp", "none"), title: "Scroll the transcript up a page" },
+  { label: "PgDn", key: comboSequence("PgDn", "none"), title: "Scroll the transcript down a page" },
+];
+
+/**
  * Keys that mean the same thing in every one of these CLIs.
  *
  * Only two do. Ctrl+L and Esc Esc used to sit here and did not belong: Ctrl+L
@@ -121,6 +152,12 @@ export const CODE_COMMON_KEYS: QuickKey[] = [
 // command that starts it.
 export interface CliVendor {
   name: string;
+  /**
+   * Whether it draws on the alternate screen, and so owns its own scrollback.
+   * False means the terminal holds the history and the pane is what scrolls —
+   * see the note on `PAGE_KEYS`.
+   */
+  altScreen: boolean;
   keys: QuickKey[];
   /**
    * Typed into the CLI *without* a trailing Enter.
@@ -137,6 +174,7 @@ export interface CliVendor {
 export const CLI_VENDORS: CliVendor[] = [
   {
     name: "claude",
+    altScreen: false,
     keys: [
       { label: "Shift+Tab", key: "\x1b[Z", title: "Cycle permission modes" },
       { label: "Ctrl+O", key: ctrl("o"), title: "Toggle the full transcript" },
@@ -176,6 +214,7 @@ export const CLI_VENDORS: CliVendor[] = [
   },
   {
     name: "codex",
+    altScreen: false,
     keys: [
       { label: "Shift+Tab", key: "\x1b[Z", title: "Cycle approval modes" },
       { label: "Ctrl+O", key: ctrl("o"), title: "Copy the last response as Markdown" },
@@ -196,8 +235,10 @@ export const CLI_VENDORS: CliVendor[] = [
   },
   {
     name: "agy",
+    altScreen: true,
     keys: [
       { label: "Shift+Tab", key: "\x1b[Z", title: "Cycle execution modes — auto, plan, accept-edits" },
+      ...PAGE_KEYS,
       // agy is the only one of the four that confirms a tool with a plain
       // letter: `confirm.yes` and `confirm.no` are bound to y and n, not to a
       // numbered list you arrow through. Without these two the keyboard could
@@ -244,8 +285,15 @@ export const CLI_VENDORS: CliVendor[] = [
     // omp is a fork of pi, which is why the two share a command-id scheme
     // (`tui.editor.*`, `app.message.*`) and most of their chords.
     name: "omp",
+    altScreen: true,
     keys: [
       { label: "Shift+Tab", key: "\x1b[Z", title: "Cycle the thinking level" },
+      ...PAGE_KEYS,
+      { label: "Ctrl+↑", key: comboSequence("↑", "ctrl"), title: "Scroll the transcript up one line" },
+      { label: "Ctrl+↓", key: comboSequence("↓", "ctrl"), title: "Scroll the transcript down one line" },
+      { label: "Alt+PgUp", key: comboSequence("PgUp", "alt"), title: "Scroll to the previous prompt you sent" },
+      { label: "Alt+PgDn", key: comboSequence("PgDn", "alt"), title: "Scroll to the next prompt you sent" },
+      { label: "Alt+/", key: "\x1b/", title: "Find text in the transcript" },
       // Approvals, which is the thing you most need a button for: omp asks
       // before a tool call and this is what says yes. Ctrl+Q rather than the
       // Ctrl+Enter it is also bound to, because Ctrl+Enter has no agreed
@@ -290,8 +338,17 @@ export const CLI_VENDORS: CliVendor[] = [
   },
   {
     name: "pi",
+    altScreen: true,
     keys: [
       { label: "Shift+Tab", key: "\x1b[Z", title: "Cycle the thinking level" },
+      ...PAGE_KEYS,
+      // Ctrl+Shift, not Ctrl: pi also binds the plain Ctrl+arrow form, but
+      // only on Windows and WSL, and Ctrl+arrow is a line-scroll nowhere else.
+      // Its transcript search is left out on purpose — Ctrl+Shift+F has no
+      // encoding a terminal can send that Ctrl+F does not, and pi binds plain
+      // Ctrl+F to moving the cursor right.
+      { label: "Ctrl+Shift+↑", key: comboSequence("↑", "ctrl+shift"), title: "Scroll to the previous prompt you sent" },
+      { label: "Ctrl+Shift+↓", key: comboSequence("↓", "ctrl+shift"), title: "Scroll to the next prompt you sent" },
       { label: "Ctrl+T", key: ctrl("t"), title: "Toggle thinking" },
       { label: "Ctrl+O", key: ctrl("o"), title: "Expand tool output" },
       { label: "Ctrl+L", key: ctrl("l"), title: "Open the model picker" },
@@ -335,7 +392,13 @@ export const CLI_VENDORS: CliVendor[] = [
   },
   {
     name: "opencode",
+    altScreen: true,
     keys: [
+      ...PAGE_KEYS,
+      { label: "Ctrl+Alt+U", key: `\x1b${ctrl("u")}`, title: "Scroll the transcript up half a page" },
+      { label: "Ctrl+Alt+D", key: `\x1b${ctrl("d")}`, title: "Scroll the transcript down half a page" },
+      { label: "Home", key: comboSequence("Home", "none"), title: "Jump to the first message" },
+      { label: "End", key: comboSequence("End", "none"), title: "Jump to the last message" },
       // Everything with a leader is `ctrl+x` then the key. The previous set
       // here was the old Go TUI's, where these were plain Ctrl chords — on the
       // current build every one of them did something else or nothing at all,

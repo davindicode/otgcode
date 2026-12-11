@@ -209,6 +209,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A coding CLI's keyboard could not scroll that CLI.** Only agy had anything
+  that moved its transcript, so reading back a few screens meant leaving the
+  keyboard you were working in. Each CLI now carries the paging keys its own
+  build binds, read out of its keybinding table rather than assumed. The two
+  that keep no screen of their own — Claude Code and Codex print into the
+  terminal's scrollback instead of taking the alternate screen — reach for
+  what actually holds that history: tmux's scrollback on a tmux tab, the
+  pane's own on a plain one.
+- **`pnpm verify:ui` could fail on its first step.** It waited a fixed 1.2s
+  after each navigation, which on a loaded machine left it typing into the
+  "Loading OTG Code" splash. It now waits for the page to paint and for the
+  app to have replaced that splash.
 - **Deleting a folder looked like the explorer had hung.** Confirming it froze
   the whole tab behind one small banner at the top, which a recursive delete of
   anything large sat under for as long as it took. The rows being removed now

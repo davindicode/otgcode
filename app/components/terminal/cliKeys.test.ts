@@ -162,3 +162,30 @@ describe("every CLI keyboard can answer what the CLI asks", () => {
     expect(CLI_VENDORS.find((v) => v.name === "opencode")?.keys.some((k) => k.label === "Ctrl+L")).toBe(false);
   });
 });
+
+/**
+ * Paging the transcript, which is what made these keyboards usable on their
+ * own: before this only agy had anything that scrolled.
+ */
+describe("scrolling a CLI's own transcript", () => {
+  it("pages every CLI that owns its screen, and none of the two that do not", () => {
+    for (const vendor of CLI_VENDORS) {
+      const pages = ["PgUp", "PgDn"].every((label) => vendor.keys.some((k) => k.label === label));
+      expect(pages, `${vendor.name}, altScreen ${vendor.altScreen}`).toBe(vendor.altScreen);
+    }
+  });
+
+  it("encodes the modified page and arrow keys the way a terminal sends them", () => {
+    const key = (name: string, label: string) =>
+      CLI_VENDORS.find((v) => v.name === name)?.keys.find((k) => k.label === label)?.key;
+    // The tilde keys carry the modifier before the `~`, the arrows after a
+    // `1;` — 3 is alt, 5 ctrl, 6 ctrl+shift — and Ctrl+Alt is ESC then the
+    // control code. Hand-spelling any of these is how they drift.
+    expect(key("omp", "PgUp")).toBe("\x1b[5~");
+    expect(key("omp", "Alt+PgUp")).toBe("\x1b[5;3~");
+    expect(key("omp", "Ctrl+↑")).toBe("\x1b[1;5A");
+    expect(key("pi", "Ctrl+Shift+↑")).toBe("\x1b[1;6A");
+    expect(key("opencode", "Ctrl+Alt+U")).toBe("\x1b\x15");
+    expect(key("opencode", "Home")).toBe("\x1b[H");
+  });
+});
