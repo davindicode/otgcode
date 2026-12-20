@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -25,8 +25,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // Put the permissions back, or the temp directory cannot be cleaned up.
+  // Put the permissions back first, or the unreadable directory cannot go.
   await chmod(join(root, "tree/locked"), 0o755).catch(() => {});
+  await rm(root, { recursive: true, force: true });
 });
 
 describe("plan", () => {

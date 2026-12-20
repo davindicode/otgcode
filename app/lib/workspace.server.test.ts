@@ -1,8 +1,14 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { Workspace } from "./workspace.shared";
+
+/** Every dir `withDir` made, so a test run does not leave one per test in /tmp. */
+const made: string[] = [];
+afterAll(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
 
 /**
  * A config dir of its own per test, with the module freshly imported against
@@ -13,6 +19,7 @@ async function withDir(): Promise<{
   ws: typeof import("./workspace.server");
 }> {
   const dir = mkdtempSync(join(tmpdir(), "otg-ws-"));
+  made.push(dir);
   // CONFIG_DIR is read once, at import, so the module has to be reloaded.
   vi.resetModules();
   process.env.OTG_CONFIG_DIR = dir;

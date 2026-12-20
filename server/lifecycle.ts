@@ -156,6 +156,23 @@ export function updateStatus(): UpdateStatus {
 }
 
 /**
+ * The launcher flags that put the replacement in the mode this instance is in.
+ *
+ * Only the tunnel lives in argv. The port is passed explicitly so the two
+ * cannot disagree, and everything else rides along in the environment, which
+ * the child inherits untouched — `start.sh` exports `OTG_HOST` for the server
+ * it launches, so a `--private` instance comes back as `--no-tunnel` with the
+ * same `OTG_HOST` still set, which is what `--private` expands to anyway.
+ * Anything in front of the port — an `ssh -L` forward, a named tunnel, a
+ * reverse proxy, a system `cloudflared` — is a separate process pointed at the
+ * port and does not notice the swap.
+ */
+export function relaunchArgs(port: number, tunnel: boolean): string[] {
+  const args = ["--port", String(port)];
+  return tunnel ? args : [...args, "--no-tunnel"];
+}
+
+/**
  * Fast-forward to main and hand over to `start.sh`, which does the rest.
  *
  * Runs as its own detached process (`tsx server/lifecycle.ts --apply-update`)
@@ -177,13 +194,11 @@ async function applyUpdate(port: number, tunnel: boolean, serverPid: number): Pr
     return;
   }
 
-  // The same mode this instance was started in, rather than whatever the
-  // launcher would default to: the port and `OTG_HOST` ride along in the
-  // environment, and the tunnel is the one choice that lives in argv.
   const log = openSync(updateLog(), "a");
-  const child = spawn("./start.sh", tunnel ? ["--port", String(port)] : ["--port", String(port), "--no-tunnel"], {
+  const child = spawn("./start.sh", relaunchArgs(port, tunnel), {
     cwd: repoRoot(),
     detached: true,
+    // No `env`, deliberately: see `relaunchArgs`.
     stdio: ["ignore", log, log],
   });
 
