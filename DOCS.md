@@ -13,6 +13,7 @@ described in [CHANGELOG.md](CHANGELOG.md); working on OTG Code itself is
 - [Viewers and editors](#viewers-and-editors)
 - [Accounts](#accounts)
 - [Security](#security)
+- [Updating, and stopping, from inside the app](#updating-and-stopping-from-inside-the-app)
 - [Upgrading from 0.2.x](#upgrading-from-02x)
 - [Environment variables](#environment-variables)
 - [Localhost preview](#localhost-preview)
@@ -511,6 +512,31 @@ cleared away, so there is never a second tunnel for one app.
 Coming from a build older than 0.3.0, the first update changes the URL: nothing
 there records the tunnel for the new server to find.
 
+### Not under a service manager
+
+Both buttons assume this process owns its own lifecycle, so neither works under
+`systemd`, `supervisord` or a Docker restart policy. Measured, not assumed, with
+a `Restart=always` unit:
+
+- **Update** races the supervisor for the port. The launcher kills the old
+  server, the supervisor restarts its own copy, and both try to bind. The
+  replacement won, the unit retried five times and ended `failed` — so the app
+  is up and unsupervised while the service manager reports it down, and nothing
+  will restart it when it next dies.
+- **Stop OTG Code** is undone about a second later: the server came straight
+  back with a new pid. The tunnel does not, since the shutdown that ran took it
+  down, so what comes back is reachable on the port and on a different URL.
+
+Supervising it is a reasonable thing to want; it is just the other way of owning
+the lifecycle, and they do not combine. Pick one:
+
+- **The supervisor owns it** — update with `git pull && pnpm install && pnpm
+  build` and `systemctl restart`, and leave the Settings buttons alone. The
+  quick tunnel does not survive this, so use a named tunnel or your own reverse
+  proxy, both of which point at the port and are unaffected by a restart.
+- **`start.sh` owns it** — run it from a terminal or a tmux session that
+  outlives your shell, and the buttons work as described above.
+
 ## Upgrading from 0.2.x
 
 0.3.0 replaces the single global password with accounts. A config file holding
@@ -874,6 +900,9 @@ Then re-run `./start.sh`.
 - **tmux controls belong to tmux tabs.** Running `tmux attach` by hand in a
   plain **terminal** tab works, but that tab keeps a terminal's controls. Use
   `+` → tmux for the session controls.
+- **The in-app Update and Stop do not work under a service manager.** They
+  assume this process owns its lifecycle; `systemd` and friends own it instead.
+  See [Not under a service manager](#not-under-a-service-manager).
 - **The code editor loads from a CDN.** Monaco is fetched from jsDelivr at
   runtime rather than bundled, so the editor needs internet access even though
   everything else works offline.
