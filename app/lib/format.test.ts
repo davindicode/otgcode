@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { elapsed, formatSize, signedInSince } from "./format";
+import { elapsed, formatSize, signedInAt, signedInSince } from "./format";
 
 describe("formatSize", () => {
   it("scales through every unit", () => {
@@ -35,6 +35,14 @@ describe("elapsed", () => {
     // A host whose clock is a little fast hands back a session that began in
     // the future; "-1m online" would be the only sign anyone ever saw of it.
     expect(elapsed(-60_000)).toBe("0m");
+  });
+});
+
+describe("signedInAt", () => {
+  it("is the clock time alone, with no elapsed part to overflow a narrow row", () => {
+    const at = new Date(2026, 11, 6, 9, 2);
+    expect(signedInAt(at.getTime())).not.toMatch(/online|\(/);
+    expect(signedInAt(at.getTime())).toMatch(/\d/);
   });
 });
 

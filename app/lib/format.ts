@@ -23,21 +23,23 @@ export function elapsed(ms: number): string {
   return `${mins}m`;
 }
 
-/**
- * When a session began and how long ago, in one line: "6 Dec, 09:02 (4m
- * online)".
- *
- * Two rows before, one saying "4m" and the other "6 Dec, 09:02", which is the
- * same fact told twice — and in the accounts list it would have been two rows
- * per person. The clock time answers "was that me this morning?"; the elapsed
- * part answers "is that still going?", and neither is worth its own row.
- */
-export function signedInSince(since: number, now = Date.now()): string {
-  const at = new Date(since).toLocaleString(undefined, {
+/** When a session began, on the clock: "6 Dec, 09:02". */
+export function signedInAt(since: number): string {
+  return new Date(since).toLocaleString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
     day: "numeric",
     month: "short",
   });
-  return `${at} (${elapsed(now - since)} online)`;
+}
+
+/**
+ * The same thing from both ends in one line: "6 Dec, 09:02 (4m online)".
+ *
+ * For somewhere with the width for it — the accounts list gives this a line of
+ * its own. The account popup is 256px wide with a label in front of the value,
+ * where this truncated, so it splits the two across two rows instead.
+ */
+export function signedInSince(since: number, now = Date.now()): string {
+  return `${signedInAt(since)} (${elapsed(now - since)} online)`;
 }

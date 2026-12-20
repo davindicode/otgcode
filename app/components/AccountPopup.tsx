@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { signedInSince } from "~/lib/format";
+import { elapsed, signedInAt } from "~/lib/format";
 import { useAuthStore } from "~/stores/authStore";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 
@@ -91,9 +91,15 @@ export default function AccountPopup({ onClose }: { onClose: () => void }) {
             every account shares that one. */}
         <Row label="Shell runs as" value={<span className="font-mono">{osUser || "unknown"}</span>} />
         {host && <Row label="Host" value={<span className="font-mono">{host}</span>} />}
-        {/* One row, not two: "4m" and "6 Dec, 09:02" are the same fact from
-            either end. See `signedInSince`. */}
-        {since !== null && <Row label="Signed in since" value={signedInSince(since)} />}
+        {/* Two rows: the one line both facts used to share ran past the right
+            edge of a 256px panel and truncated. The accounts list, which has a
+            whole line for it, still carries them together. */}
+        {since !== null && (
+          <>
+            <Row label="Signed in since" value={signedInAt(since)} />
+            <Row label="Online for" value={elapsed(Date.now() - since)} />
+          </>
+        )}
       </div>
 
       <div className="space-y-1.5 border-t border-line px-3 py-2">
