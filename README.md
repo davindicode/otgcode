@@ -5,7 +5,7 @@
 <h1 align="center">OTG Code</h1>
 <p align="center"><em>On-The-Go Code — a mobile-first, terminal-focused development environment in the browser</em></p>
 
-<p align="center">Work on your server from anywhere — phone, tablet, or desktop — with zero client-side installion. A mobile-first IDE in a browser tab optimised for managing coding agents: natively integrated tmux terminal tabs, file explorers and editors reachable by default through a password-protected Cloudflare Quick Tunnel.</p>
+<p align="center">Work on your server from anywhere — phone, tablet, or desktop — with zero client-side installation. A mobile-first IDE in a browser tab optimised for managing coding agents: natively integrated tmux terminal tabs, file explorers and editors reachable by default through an account-protected Cloudflare Quick Tunnel.</p>
 
 <p align="center">
   <img src="https://img.shields.io/github/package-json/v/davindicode/otgcode?color=blue" alt="Version">
@@ -165,6 +165,17 @@ hostname that survives restarts. See
 [Environment variables](DOCS.md#environment-variables).
 
 `pnpm dev` runs the same app with HMR if you are working on OTG Code itself.
+
+### Updating later, from inside the app
+
+**Settings → Application → Check for updates**, admin only. It fast-forwards
+the checkout to `main`, rebuilds and restarts on the same port, and **the tunnel
+URL does not change** — which is what makes it usable on a machine the tunnel is
+the only way into. A failed build costs nothing: the port is taken only after
+the build has succeeded. Nothing is ever checked or applied on a schedule.
+Beside it, **Stop OTG Code** shuts the server and its tunnel down. Details:
+[Updating, and stopping, from inside the app](DOCS.md#updating-and-stopping-from-inside-the-app).
+
 
 > [!WARNING]
 > Anyone who signs in reaches a shell on your host, as the user that launched

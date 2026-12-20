@@ -8,6 +8,7 @@ import { useTerminalStore } from "~/stores/terminalStore";
 import { useToastStore } from "~/stores/toastStore";
 import { useWorkspaceStore } from "~/stores/workspaceStore";
 import AccountsPanel from "./AccountsPanel";
+import HostPanel from "./HostPanel";
 
 /** `description` is for a section whose controls need one. Most do not. */
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
@@ -292,6 +293,10 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
         </Section>
 
         <AccountsPanel />
+
+        {/* Last, so the two buttons that act on the host rather than on your
+            own session are at the bottom and behind an admin check. */}
+        <HostPanel />
       </div>
     </div>
   );

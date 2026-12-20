@@ -10,6 +10,7 @@ import { useWorkspaceStore } from "~/stores/workspaceStore";
 import ConnectionGate from "./ConnectionGate";
 import FilesPage from "./files/FilesPage";
 import Header from "./Header";
+import LifecycleOverlay from "./LifecycleOverlay";
 import LoginGate from "./LoginGate";
 import PaneDivider from "./PaneDivider";
 import SessionGate from "./SessionGate";
@@ -195,6 +196,10 @@ export default function AppShell() {
   return (
     <div className="app-shell bg-app text-ink">
       <Toaster />
+      {/* Above the connection gate: the socket really does drop in the middle
+          of an update, and "Connecting…" over a restart you asked for reads as
+          a fault rather than as progress. */}
+      <LifecycleOverlay />
       <div
         className={`flex min-h-0 flex-1 flex-col transition-[filter,opacity] duration-200 ${
           usable ? "" : "pointer-events-none opacity-45 grayscale"

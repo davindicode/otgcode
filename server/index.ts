@@ -8,6 +8,7 @@ import { loadConfig, localUsername } from "./auth.js";
 import { authGate, gateSocketIO, mountAuthRoutes } from "./auth-routes.js";
 import { dim, isLoopbackHost, localAddresses, privateAccessHints } from "./cli.js";
 import { mountCwdRoute } from "./cwd.js";
+import { mountLifecycleRoutes } from "./lifecycle.js";
 import { gatePresence } from "./presence.js";
 import { mountProxy } from "./proxy.js";
 import { securityHeaders } from "./security-headers.js";
@@ -75,6 +76,10 @@ async function main() {
   // Reads the live pty table, so it lives here rather than in a route.
   mountCwdRoute(app);
   mountAuthRoutes(app);
+  // Checking for an update, applying one, and stopping the instance. Express
+  // rather than a React Router route: it spawns the replacement, so it needs
+  // the port and the launch mode this process was actually given.
+  mountLifecycleRoutes(app, { port: PORT, tunnel: useTunnel });
 
   // Uploads stream, so they are Express routes rather than React Router ones.
   mountUploadRoutes(app);

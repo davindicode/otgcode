@@ -78,15 +78,21 @@ export function authGate(req: Request, res: Response, next: NextFunction): void 
   res.status(401).json({ error: "Authentication required" });
 }
 
-/** Admin-only routes, past the gate, so this only has to check the role. */
-function requireAdmin(req: Request, res: Response): User | null {
+/**
+ * Admin-only routes, past the gate, so this only has to check the role.
+ *
+ * `action` completes "Only an admin can …", because this now guards more than
+ * the accounts: updating the instance and shutting it down are admin-only for
+ * the same reason, and a 403 that names the wrong one reads as a bug.
+ */
+export function requireAdmin(req: Request, res: Response, action = "manage accounts"): User | null {
   const user = requestUser(req.headers.cookie);
   if (!user) {
     res.status(401).json({ error: "Authentication required" });
     return null;
   }
   if (user.role !== "admin") {
-    res.status(403).json({ error: "Only an admin can manage accounts" });
+    res.status(403).json({ error: `Only an admin can ${action}` });
     return null;
   }
   return user;

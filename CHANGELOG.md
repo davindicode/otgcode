@@ -5,10 +5,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0] - 2026-12-06
+## [0.3.0] - 2026-12-20
 
 ### Added
 
+- **Updating and stopping the instance from Settings → Application**, an
+  admin-only section at the bottom — everyone still sees the version and build
+  in System Info, since reading which build you are on is not the same as
+  replacing it.
+  **Check for updates** fetches `origin/main` and describes the checkout rather
+  than answering yes or no (`3 commits behind main`, `4 uncommitted changes
+  here`, `on v0.3.0, which has 17 commits main does not`), because the machine
+  this runs on usually is a working checkout and a greyed-out button explains
+  none of those. **Update** is a separate press behind a confirmation: it
+  fast-forwards to `main`, rebuilds and restarts on the same port, with the
+  port taken only after the build has succeeded — so a build that fails costs
+  nothing, the old server having never stopped serving. Nothing is checked or
+  applied on a schedule; an instance that updated itself unattended is a
+  machine that changes under you mid-sentence, running code from a remote as
+  the user who launched it. **Stop OTG Code** performs the shutdown `Ctrl+C`
+  does: the server and the `cloudflared` it started, leaving a named tunnel or
+  a system `cloudflared` service alone.
+- **A restart keeps the tunnel URL.** `cloudflared` is pointed at a port rather
+  than a process, so the new build is served by the tunnel the old one
+  registered: it now runs detached with its output on `~/.otgcode/cloudflared.log`
+  (on a pipe it dies shortly after the process holding the read end — measured,
+  and it is what made every restart mint a new hostname), the hostname and pid
+  are recorded in `~/.otgcode/tunnel.json`, and the launcher reclaims the port
+  with `kill -9` so the old server's shutdown never runs. The next start probes
+  that record and keeps the tunnel only if it still answers on that port,
+  clearing it away otherwise — never two tunnels for one app. On a machine whose
+  only way in is the quick-tunnel URL, a restart that minted a new hostname
+  meant being locked out by your own update.
 - **Who is online**, as a dot beside each account in Settings — admins only,
   since who else exists is not something a normal account is told. Driven by
   the same presence table the device lock uses, so a holder whose socket has

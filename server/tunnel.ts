@@ -1,23 +1,71 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { loadConfig, localUsername } from "./auth.js";
+import { spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { configFile, loadConfig, localUsername } from "./auth.js";
 import { dim, green, link, probe, TICK, WARN, yellow } from "./cli.js";
 import { type Progress, startProgress } from "./progress.js";
 
-// Main OTG Code tunnel
-let mainTunnelProcess: ChildProcess | null = null;
+// The running tunnel: a pid rather than a ChildProcess, because one of the two
+// ways we get here is adopting a tunnel this process never spawned.
+let mainTunnelPid: number | null = null;
+
+/**
+ * Where a tunnel records itself, and where cloudflared's output goes.
+ *
+ * Next to the accounts, so both survive an update of the checkout — and so the
+ * log is in a known place rather than in whichever terminal happened to start
+ * the server, which is no use at all once the server is restarted from
+ * somewhere else.
+ */
+const stateDir = (): string => dirname(configFile());
+const stateFile = (): string => join(stateDir(), "tunnel.json");
+const logFile = (): string => join(stateDir(), "cloudflared.log");
+
+interface TunnelState {
+  url: string;
+  pid: number;
+  port: number;
+}
+
+/** A tunnel from an earlier run that is still alive and still ours to use. */
+export function readTunnelState(port: number): TunnelState | null {
+  try {
+    const state = JSON.parse(readFileSync(stateFile(), "utf-8")) as Partial<TunnelState>;
+    if (typeof state.url !== "string" || typeof state.pid !== "number" || state.port !== port) return null;
+    // Signal 0 asks the kernel whether the process is there without touching
+    // it. A recycled pid is the hole this leaves, and the reachability check
+    // in `adoptTunnel` is what closes it: a stranger's process does not answer
+    // on our hostname with our own login page.
+    process.kill(state.pid, 0);
+    return state as TunnelState;
+  } catch {
+    return null;
+  }
+}
+
+export function writeTunnelState(state: TunnelState): void {
+  mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+  // The URL is the credential half of a quick tunnel, so it is written as
+  // privately as the accounts beside it.
+  writeFileSync(stateFile(), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+}
+
+function clearTunnelState(): void {
+  rmSync(stateFile(), { force: true });
+}
 
 // Cloudflared loads ~/.cloudflared/config.yml AND /etc/cloudflared/config.yml (plus
 // /usr/local/etc/cloudflared/...) by default. If any of those configs define an
 // ingress catch-all (e.g. `http_status: 404`), it will hijack our quick-tunnel
 // traffic. Passing an explicit --config to a stub bypasses all default search paths.
+//
+// One file, beside the rest of our state. It used to carry the pid and live in
+// the shared temp directory, which left one behind on every run for nobody to
+// clean up.
 function stubConfigPath(): string {
-  const stub = join(tmpdir(), `otgcode-cloudflared-stub-${process.pid}.yml`);
-  if (!existsSync(stub)) {
-    writeFileSync(stub, "no-autoupdate: true\n");
-  }
+  const stub = join(stateDir(), "cloudflared-stub.yml");
+  mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+  writeFileSync(stub, "no-autoupdate: true\n");
   return stub;
 }
 
@@ -76,16 +124,54 @@ function printTunnelPrivacyWarning(): void {
 const TUNNEL_STARTUP_TIMEOUT_MS = 30_000;
 // How many times to retry when cloudflared exits or times out before emitting a URL.
 const TUNNEL_MAX_ATTEMPTS = 3;
+// How often to read the log while waiting for the URL to appear in it.
+const LOG_POLL_MS = 250;
 
-// Spawn cloudflared once and resolve with the quick-tunnel URL, or null if it
-// exits / errors / times out before emitting one.
-function spawnTunnelOnce(port: number, progress: Progress): Promise<string | null> {
-  return new Promise((resolve) => {
-    const cfBin = findCloudflared();
+const URL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
 
-    let proc: ChildProcess;
-    try {
-      const args = [
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function readLog(): string {
+  try {
+    return readFileSync(logFile(), "utf-8");
+  } catch {
+    return "";
+  }
+}
+
+function killTunnel(pid: number): void {
+  try {
+    process.kill(pid);
+  } catch {
+    // Already gone, which is the state we wanted it in.
+  }
+}
+
+/**
+ * Spawn cloudflared once and resolve with the quick-tunnel URL, or null if it
+ * exits / errors / times out before emitting one.
+ *
+ * It is spawned detached, with its output going to a file rather than to a
+ * pipe, so that it outlives this process: an update stops the server, puts a
+ * new build on the same port and lets the next one take the tunnel back over,
+ * which keeps the URL that is often the only way in to the machine. Both
+ * halves are needed — with its stdout and stderr on a pipe, cloudflared dies
+ * shortly after the process holding the read end does (measured: killed the
+ * parent, the tunnel went with it; the same test with the output on a file
+ * served a replacement origin on the same URL).
+ */
+async function spawnTunnelOnce(port: number, progress: Progress): Promise<string | null> {
+  const cfBin = findCloudflared();
+  let exited: string | null = null;
+
+  try {
+    mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+    // Truncated per attempt, so the log is this tunnel's and does not grow
+    // without end across restarts.
+    const log = openSync(logFile(), "w");
+    const proc = spawn(
+      cfBin,
+      [
         "tunnel",
         "--config",
         stubConfigPath(),
@@ -94,78 +180,86 @@ function spawnTunnelOnce(port: number, progress: Progress): Promise<string | nul
         "http2",
         "--url",
         `http://localhost:${port}`,
-      ];
-      proc = spawn(cfBin, args, {
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (err) {
-      progress.log(`  cloudflared failed to spawn: ${(err as Error).message}`);
-      resolve(null);
-      return;
-    }
-
-    mainTunnelProcess = proc;
-
-    let resolved = false;
-    const settle = (url: string | null) => {
-      if (resolved) return;
-      resolved = true;
-      clearTimeout(timeout);
-      resolve(url);
-    };
-
-    const timeout = setTimeout(() => {
-      if (!resolved) {
-        progress.log("  cloudflared timed out before producing a tunnel URL");
-        settle(null);
-      }
-    }, TUNNEL_STARTUP_TIMEOUT_MS);
-
-    const handleData = (data: Buffer) => {
-      const text = data.toString();
-      // Surface cloudflared's own failures so a pre-URL problem isn't silent.
-      // Its progress chatter is dropped: the spinner already says we're
-      // waiting. Once we have a URL, stop — the rest is benign runtime noise
-      // (ICMP/ping_group_range warnings, etc.).
-      if (!resolved) {
-        for (const line of text.split("\n")) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          if (/ERR |error=|failed/i.test(trimmed)) {
-            progress.log(`  [cloudflared] ${trimmed}`);
-          }
-        }
-      }
-      const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
-      if (match && !resolved) {
-        settle(match[0]);
-      }
-    };
-
-    proc.stdout?.on("data", handleData);
-    proc.stderr?.on("data", handleData);
+      ],
+      { stdio: ["ignore", log, log], detached: true },
+    );
+    closeSync(log);
+    mainTunnelPid = proc.pid ?? null;
     proc.on("error", (err) => {
-      if (!resolved) {
-        progress.log(`  cloudflared error: ${err.message}`);
-        settle(null);
-      }
+      exited = `cloudflared error: ${err.message}`;
     });
     proc.on("exit", (code, signal) => {
-      // If we already have a URL this is a later teardown; otherwise it died early.
-      if (!resolved) {
-        progress.log(`  cloudflared exited early (code=${code} signal=${signal}) before producing a URL`);
-        settle(null);
-      }
-      if (mainTunnelProcess === proc) {
-        mainTunnelProcess = null;
-      }
+      exited = `cloudflared exited (code=${code} signal=${signal})`;
+      if (mainTunnelPid === proc.pid) mainTunnelPid = null;
     });
-  });
+  } catch (err) {
+    progress.log(`  cloudflared failed to spawn: ${(err as Error).message}`);
+    return null;
+  }
+
+  for (let waited = 0; waited < TUNNEL_STARTUP_TIMEOUT_MS; waited += LOG_POLL_MS) {
+    await sleep(LOG_POLL_MS);
+    const match = readLog().match(URL_PATTERN);
+    if (match) return match[0];
+    if (exited) break;
+  }
+
+  // Say what cloudflared said, rather than only that it did not work. Its
+  // progress chatter is left in the log; only the failures are worth the
+  // screen, and only the last few of them.
+  progress.log(`  ${exited ?? "cloudflared timed out before producing a tunnel URL"}`);
+  for (const line of readLog()
+    .split("\n")
+    .filter((line) => /ERR |error=|failed/i.test(line))
+    .slice(-3)) {
+    progress.log(`  [cloudflared] ${line.trim()}`);
+  }
+  return null;
+}
+
+/**
+ * Take back the tunnel a previous run left behind.
+ *
+ * This is what makes a restart keep its URL. The hostname belongs to
+ * cloudflared, not to us, and cloudflared is pointed at a port rather than at
+ * a process — so a new server listening on that port is served by the old
+ * tunnel without it noticing the swap. On a machine whose only way in is the
+ * tunnel URL, a new hostname on every restart means upgrading locks you out.
+ *
+ * Reachability is the test, not the pid: we are already listening by the time
+ * this runs, so a 2xx through that hostname proves the tunnel is alive *and*
+ * still routed here. Anything else and it is killed rather than left running
+ * beside the replacement — two quick tunnels for one app is the state nobody
+ * can debug.
+ */
+async function adoptTunnel(port: number): Promise<string | null> {
+  const state = readTunnelState(port);
+  if (!state) return null;
+
+  const check = startProgress("Reusing the tunnel from the previous run");
+  const { ok, detail } = await probe(state.url, { attempts: 2, gapMs: 1_500, timeoutMs: 5_000 });
+  check.stop();
+
+  if (!ok) {
+    console.log(dim(`  Previous tunnel no longer answering (${detail}) — starting a new one`));
+    killTunnel(state.pid);
+    clearTunnelState();
+    return null;
+  }
+
+  mainTunnelPid = state.pid;
+  console.log(`\n  Tunnel URL: ${link(state.url)} ${dim("(kept from the previous run)")}\n`);
+  printTunnelPrivacyWarning();
+  console.log(`  ${green(TICK)} Tunnel reachable from this machine ${dim(`(${detail})`)}`);
+  return state.url;
 }
 
 // Start the main OTG Code tunnel, retrying on early exit / timeout since
 // trycloudflare quick-tunnel registration is intermittently flaky.
 export async function startTunnel(port: number): Promise<string | null> {
+  const adopted = await adoptTunnel(port);
+  if (adopted) return adopted;
+
   const progress = startProgress("Generating tunnel URL");
   try {
     return await runTunnelAttempts(port, progress);
@@ -179,6 +273,7 @@ async function runTunnelAttempts(port: number, progress: Progress): Promise<stri
     const url = await spawnTunnelOnce(port, progress);
     if (url) {
       progress.stop();
+      if (mainTunnelPid) writeTunnelState({ url, pid: mainTunnelPid, port });
       console.log(`\n  Tunnel URL: ${link(url)}\n`);
       printTunnelPrivacyWarning();
       await reportReachability(url);
@@ -186,9 +281,9 @@ async function runTunnelAttempts(port: number, progress: Progress): Promise<stri
     }
 
     // Make sure a dead/stalled process is cleaned up before retrying.
-    if (mainTunnelProcess) {
-      mainTunnelProcess.kill();
-      mainTunnelProcess = null;
+    if (mainTunnelPid) {
+      killTunnel(mainTunnelPid);
+      mainTunnelPid = null;
     }
 
     if (attempt < TUNNEL_MAX_ATTEMPTS) {
@@ -202,9 +297,17 @@ async function runTunnelAttempts(port: number, progress: Progress): Promise<stri
   return null;
 }
 
+/**
+ * Shut the tunnel down, for a server that is stopping for good.
+ *
+ * Only reached on SIGINT/SIGTERM — Ctrl+C means the URL is finished with. A
+ * server replaced by a newer build is killed outright instead, which skips
+ * this and is exactly how the tunnel survives to be adopted.
+ */
 export function stopTunnel(): void {
-  if (mainTunnelProcess) {
-    mainTunnelProcess.kill();
-    mainTunnelProcess = null;
+  if (mainTunnelPid) {
+    killTunnel(mainTunnelPid);
+    mainTunnelPid = null;
   }
+  clearTunnelState();
 }

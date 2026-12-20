@@ -429,6 +429,88 @@ machine.
 > `~/.otgcode/config.json` on the host and restart to start over — which means
 > every account, not just yours.
 
+## Updating, and stopping, from inside the app
+
+Both live in **Settings → Application**, at the bottom, in a section only an
+admin sees — everyone still sees the version and build in System Info, since
+reading which build you are on is not the same as replacing it.
+
+Nothing is checked on a schedule. **Check for updates** fetches `origin/main`
+and says where this checkout stands; **Update** is a separate press, behind a
+confirmation. An instance that updated itself unattended would be a machine
+that changes under you mid-sentence, and the update runs code from a remote as
+the user who launched the server.
+
+### What the check reports
+
+It describes the checkout rather than answering yes or no, because the machine
+this runs on usually *is* a working checkout:
+
+| What it says | What it means |
+| --- | --- |
+| `Up to date — main is at abc1234.` | Nothing to fetch |
+| `3 commits behind main (abc1234).` | **Update** appears next to it |
+| `4 uncommitted changes here — commit, stash or discard first.` | The fast-forward would destroy them |
+| `This checkout is on v0.3.0, which has 17 commits main does not…` | A branch of your own; switch to `main` yourself |
+| `This is the dev server — it already picks up the files you edit.` | `pnpm dev`, nothing to update |
+
+The line under it is always the full picture — `ccc3333 — on v0.3.0, 17 ahead of
+main, 4 uncommitted` — so "up to date" never reads as "everything here is on
+main" when it is not.
+
+### What the update does
+
+`git fetch` → `git checkout main` → `git merge --ff-only`, then `start.sh`
+installs, builds, takes the port and launches, in that order. Two consequences
+worth knowing:
+
+- **A failed build costs nothing.** The port is taken only after the build has
+  succeeded, so until then the old server is still serving and the browser
+  never notices.
+- **The tunnel URL does not change.** `cloudflared` is pointed at a port rather
+  than a process, so the new build is served by the tunnel the old one
+  registered — see [Keeping the tunnel across a
+  restart](#keeping-the-tunnel-across-a-restart).
+
+The work runs in its own detached process, because the server that started it
+is the one being killed. Progress is written to `~/.otgcode/update.json`, which
+is what the overlay in the browser reads, and the launcher's own output goes to
+`~/.otgcode/update.log`. The overlay waits for the old server to be gone *and*
+the port to answer again before reloading — the old one answers for the whole
+build, so an answer alone proves nothing.
+
+Terminals end with the server they belong to; **tmux tabs survive** and
+reattach, which is what they are for. Accounts, layouts and the tunnel record
+live in `~/.otgcode/`, outside the checkout, so none of them are touched.
+
+### Stopping it
+
+**Stop OTG Code**, at the bottom of the same section, is the shutdown `Ctrl+C`
+performs: the server and the `cloudflared` it started, and nothing else — a
+named tunnel or a system `cloudflared` service on the same machine is left
+running. Nobody can reach the instance again until someone starts it from a
+terminal on the host.
+
+### Keeping the tunnel across a restart
+
+A quick tunnel outlives the server it was started by, so a restart keeps its
+hostname. Three things make that work, and all three are already done for you:
+
+- `cloudflared` runs detached with its output on a file
+  (`~/.otgcode/cloudflared.log`). On a pipe it dies shortly after the process
+  holding the read end — measured, and it is what made every restart mint a new
+  URL.
+- The hostname and the tunnel's pid are recorded in `~/.otgcode/tunnel.json`.
+- `start.sh` reclaims the port with `kill -9`, which skips the old server's
+  shutdown — the part that would otherwise take the tunnel down with it.
+
+On the next start the recorded tunnel is probed, and kept only if it still
+answers on that port; if it has died, a new one is started and the old process
+cleared away, so there is never a second tunnel for one app.
+
+Coming from a build older than 0.3.0, the first update changes the URL: nothing
+there records the tunnel for the new server to find.
+
 ## Upgrading from 0.2.x
 
 0.3.0 replaces the single global password with accounts. A config file holding

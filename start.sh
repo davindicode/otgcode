@@ -277,13 +277,19 @@ run_step "Production build" pnpm run build
 # ---------------------------------------------------------------------------
 # Port
 # ---------------------------------------------------------------------------
+# -9, not a polite SIGTERM: the server's signal handlers shut its tunnel down,
+# and a tunnel taken down here is a new hostname on every restart — which, on a
+# machine reachable only through that hostname, means a restart locks you out.
+# Killed outright it skips the handler, cloudflared keeps running, and the
+# server starting below takes it back over. Nothing is lost to the harsher
+# signal: the old process holds no state that is not already on disk.
 FREED=false
 if command -v lsof &>/dev/null; then
   if lsof -ti:"$PORT" >/dev/null 2>&1; then FREED=true; fi
-  lsof -ti:"$PORT" 2>/dev/null | xargs kill 2>/dev/null || true
+  lsof -ti:"$PORT" 2>/dev/null | xargs kill -9 2>/dev/null || true
 elif command -v ss &>/dev/null; then
   PID=$(ss -tlnp "sport = :$PORT" 2>/dev/null | grep -oP 'pid=\K[0-9]+' | head -1)
-  if [ -n "$PID" ]; then FREED=true; kill "$PID" 2>/dev/null || true; fi
+  if [ -n "$PID" ]; then FREED=true; kill -9 "$PID" 2>/dev/null || true; fi
 fi
 if [ "$FREED" = true ]; then
   sleep 1
