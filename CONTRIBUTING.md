@@ -126,6 +126,7 @@ server/               Node backend
   cli.ts              terminal output, bind-address and private-network helpers
   proxy.ts            reverse proxy
   tunnel.ts           Cloudflare quick-tunnel management
+  lifecycle.ts        in-app update and shutdown, keeping the port and the tunnel
   uploads.ts          streamed and chunked uploads
   progress.ts         upload progress accounting
   zip.ts              folder downloads
