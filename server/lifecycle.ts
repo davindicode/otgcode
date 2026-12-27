@@ -214,7 +214,10 @@ async function applyUpdate(port: number, tunnel: boolean, serverPid: number): Pr
   // The launcher exiting is the other outcome, and the only one it has: on
   // success it does not exit, it becomes the server. So the two are raced.
   const host = process.env.OTG_HOST || "127.0.0.1";
-  const died = new Promise<string>((resolve) => child.on("exit", (code) => resolve(`exit ${code}`)));
+  const died = new Promise<string>((resolve) => {
+    child.on("exit", (code) => resolve(`exit ${code}`));
+    child.on("error", (err) => resolve(err.message));
+  });
   const answered = (async () => {
     for (let attempt = 0; attempt < 600; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -280,9 +283,13 @@ export function mountLifecycleRoutes(app: Express, { port, tunnel }: { port: num
     }
     const entry = fileURLToPath(import.meta.url);
     // Its own pid, because the child has to know which process it is waiting
-    // to see the back of, and `ppid` would be whatever `npx` happens to be.
-    const args = ["tsx", entry, "--apply-update", "--server-pid", String(process.pid)];
-    const child = spawn("npx", tunnel ? [...args, "--tunnel"] : args, {
+    // to see the back of, and `ppid` would not be this server.
+    const args = [entry, "--apply-update", "--server-pid", String(process.pid)];
+    // This node, with the flags tsx started this server with, rather than
+    // `npx tsx`: npx comes with npm, which a distro's nodejs package does not
+    // include, and a spawn of a missing command is an `error` event — one with
+    // no listener throws, taking the server down from the Update button.
+    const child = spawn(process.execPath, [...process.execArgv, ...(tunnel ? [...args, "--tunnel"] : args)], {
       cwd: repoRoot(),
       detached: true,
       stdio: "ignore",
@@ -291,6 +298,7 @@ export function mountLifecycleRoutes(app: Express, { port, tunnel }: { port: num
       // replacement come up somewhere the tunnel is not pointed.
       env: { ...process.env, OTG_PORT: String(port) },
     });
+    child.on("error", (err) => writeProgress("failed", `Could not start the update: ${err.message}`));
     child.unref();
     writeProgress("updating", "Starting");
     res.status(202).json({ started: true });
