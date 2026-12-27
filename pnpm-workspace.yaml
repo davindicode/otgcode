@@ -23,6 +23,9 @@ packageExtensions:
     dependencies:
       node-gyp: '^13.2.0'
 
+# Edit these by hand. `pnpm approve` on pnpm 12 rewrites this file and drops
+# the pnpm 10 key as it goes, which leaves node-pty unbuilt on every host still
+# on pnpm 10.
 onlyBuiltDependencies: # pnpm 10
   - node-pty
 
@@ -32,6 +35,13 @@ allowBuilds: # pnpm 12
   # skipped here and the bundle builds regardless. pnpm 12 fails an install over
   # a script it was not told about either way, so it has to be named.
   esbuild: false
+
+# pnpm 12 also asks before a dependency may hand agent skills to the coding
+# agents run in this checkout. dotenv ships some; nothing here should take
+# instructions from a dependency, so it is declined rather than left pending.
+permissions: # pnpm 12
+  dotenv:
+    skills: false
 
 # Version-scoped overrides bump only the vulnerable major of transitive deps to
 # a patched release, leaving other resolved majors (e.g. path-to-regexp@0.1.x,
