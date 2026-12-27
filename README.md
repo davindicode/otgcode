@@ -12,7 +12,7 @@
   <a href="https://github.com/davindicode/otgcode/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/davindicode/otgcode/ci.yml?branch=main&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License"></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D20.19-brightgreen" alt="Node >= 20.19">
+  <img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen" alt="Node >= 22.19">
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20WSL2-lightgrey" alt="Platform: Linux, macOS, WSL2">
   <img src="https://img.shields.io/badge/TypeScript-5.9-blue?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/React_Router-v7-red?logo=reactrouter&logoColor=white" alt="React Router">
@@ -78,7 +78,7 @@ Every release is described in [CHANGELOG.md](CHANGELOG.md).
 ## Requirements
 
 - **Linux, macOS, or Windows via [WSL2](https://learn.microsoft.com/windows/wsl/install)** — the terminal rests on a Unix pty
-- **Node.js** 20.19 or newer, and **pnpm** 10 or newer (`npm install -g pnpm`)
+- **Node.js** 22.19 or newer, and **pnpm** 10.6 or newer (`npm install -g pnpm`)
 - **A C/C++ toolchain and Python 3 on Linux** — `node-pty` compiles there
   (`sudo apt install -y build-essential python3` on Debian/Ubuntu). macOS needs
   nothing extra

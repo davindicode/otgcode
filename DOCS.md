@@ -853,7 +853,7 @@ clone the devDependency alone is not yet on that script's PATH.
 # pnpm-workspace.yaml
 packageExtensions:
   node-pty@1:
-    dependencies: { node-gyp: '^13.1.0' }
+    dependencies: { node-gyp: '^13.2.0' }
 ```
 
 A fresh `pnpm install` therefore compiles it. If the compile failed, or you are

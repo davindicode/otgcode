@@ -6,8 +6,8 @@ together is in [DOCS.md](DOCS.md).
 
 ## Prerequisites
 
-- **Node.js** `>= 20.19`
-- **pnpm** `>= 10` (`corepack enable` will provide it)
+- **Node.js** `>= 22.19`
+- **pnpm** `>= 10.6` (`corepack enable` will provide it)
 
 ## Setup
 

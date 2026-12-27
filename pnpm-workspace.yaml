@@ -21,7 +21,7 @@
 packageExtensions:
   node-pty@1:
     dependencies:
-      node-gyp: '^13.1.0'
+      node-gyp: '^13.2.0'
 
 onlyBuiltDependencies: # pnpm 10
   - node-pty

@@ -105,10 +105,35 @@ case "$OS" in
       "  the WSL filesystem rather than /mnt/c.${RESET}\n" ;;
 esac
 
-have node || die "Node.js is not installed." "  ${DIM}OTG Code needs Node 20 or newer: https://nodejs.org${RESET}\n"
-NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
-[ "$NODE_MAJOR" -ge 20 ] 2>/dev/null || die "Node $(node -v 2>/dev/null) is too old." "  ${DIM}OTG Code needs Node 20 or newer.${RESET}\n"
-have pnpm || die "pnpm is not installed." "  ${DIM}Install it with: npm install -g pnpm${RESET}  ${DIM}(pnpm 10 or newer)${RESET}\n"
+# at_least <version> <minimum> — dotted versions compared numerically.
+at_least() {
+  node -e 'const [a, b] = process.argv.slice(1).map((v) => v.split(".").map(Number));
+    for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) process.exit((a[i] || 0) > (b[i] || 0) ? 0 : 1);' "$1" "$2"
+}
+
+# The floors are the real ones, not round numbers. Node 22.19: node-gyp, which
+# builds the terminal, fetches Node's headers through undici 8, which needs
+# zlib's zstd and crashes on load without it ("reading 'bind'"); undici 8 and
+# tar 8 under it are both pinned there by security overrides, so an older
+# node-gyp is not a way back to Node 20. pnpm 10.6 is the first release that
+# reads its settings from pnpm-workspace.yaml. Older pnpm 10 either rejects that file outright
+# ("packages field missing or empty") or skips the overrides in it, and the
+# fallback install below then rewrites the lockfile — a dirty checkout, which
+# blocks every in-app update after it. Stopping here says why instead.
+NODE_MIN=22.19.0
+PNPM_MIN=10.6.0
+PNPM_HOW="npm install -g pnpm@latest${RESET}  ${DIM}or see https://pnpm.io/installation"
+have node || die "Node.js is not installed." "  ${DIM}OTG Code needs Node $NODE_MIN or newer: https://nodejs.org${RESET}\n"
+NODE_VERSION=$(node -p 'process.versions.node' 2>/dev/null || echo 0)
+at_least "$NODE_VERSION" "$NODE_MIN" || die "Node $NODE_VERSION is too old." "  ${DIM}OTG Code needs Node $NODE_MIN or newer.${RESET}\n"
+have pnpm || die "pnpm is not installed." "  ${DIM}Install it with: ${PNPM_HOW}${RESET}  ${DIM}(pnpm $PNPM_MIN or newer)${RESET}\n"
+PNPM_VERSION=$(pnpm --version 2>/dev/null || echo 0)
+at_least "$PNPM_VERSION" "$PNPM_MIN" || die "pnpm $PNPM_VERSION is too old." "  ${DIM}OTG Code needs pnpm $PNPM_MIN or newer. Update it with: ${PNPM_HOW}${RESET}\n"
+
+# The server's own tsx, never `npx tsx`: npx comes with npm, which a distro's
+# nodejs package or a standalone pnpm install does not include, and when the
+# package is missing locally npx fetches whatever version the registry has.
+TSX="$PWD/node_modules/.bin/tsx"
 
 if [ -f .env ]; then
   set -a
@@ -236,10 +261,11 @@ pty_rebuild() {
   local dir gyp
   dir=$(node -e 'console.log(require("path").dirname(require.resolve("node-pty/package.json")))' 2>/dev/null) || return 1
   [ -d "$dir" ] || return 1
-  # The pinned devDependency first; npx only if node_modules is incomplete.
+  # The pinned devDependency first; a download only if node_modules is
+  # incomplete — through pnpm, which is here by now, where npx may not be.
   # Deliberately unquoted below, so the two-word fallback still expands.
   gyp="$PWD/node_modules/.bin/node-gyp"
-  [ -x "$gyp" ] || gyp="npx --yes node-gyp"
+  [ -x "$gyp" ] || gyp="pnpm dlx node-gyp@12"
   # shellcheck disable=SC2086
   (cd "$dir" && $gyp rebuild 2>&1) || true
   pty_loads
@@ -319,7 +345,7 @@ if [ "$USE_TUNNEL" = 0 ]; then
     note_ok "Binding" "all interfaces — no tunnel"
   fi
   printf '\n  %sStarting server%s\n' "$DIM" "$RESET"
-  exec npx tsx server/index.ts
+  exec "$TSX" server/index.ts
 fi
 
 CF_CMD=""
@@ -363,7 +389,7 @@ if [ -z "$CF_CMD" ]; then
     note_warn "Could not install cloudflared for $OS/$ARCH."
     printf '    %sInstall it manually: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/%s\n' "$DIM" "$RESET"
     printf '\n  %sStarting server without a tunnel%s\n\n' "$DIM" "$RESET"
-    npx tsx server/index.ts
+    "$TSX" server/index.ts
     exit 0
   fi
   note_ok "cloudflared" "installed to .bin/"
@@ -378,4 +404,4 @@ export CLOUDFLARED_BIN="$CF_CMD"
 # "Generating tunnel URL" wait (that step lives in Node, not this script).
 # ---------------------------------------------------------------------------
 printf '\n  %sStarting server + Cloudflare tunnel%s\n' "$DIM" "$RESET"
-npx tsx server/index.ts --tunnel
+"$TSX" server/index.ts --tunnel
