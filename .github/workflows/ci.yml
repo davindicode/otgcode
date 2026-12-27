@@ -10,19 +10,41 @@ jobs:
   lint-and-build:
     runs-on: ubuntu-latest
 
+    # The floors package.json declares, and what `npm install -g pnpm` and a
+    # current Node give a new host today. Each pnpm major reads its settings
+    # differently, so one of them passing says nothing about the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: "22.19.0", pnpm: "10.6.0" }
+          - { node: "22", pnpm: "12" }
+          - { node: "24", pnpm: "10" }
+          - { node: "24", pnpm: "12" }
+
+    name: node ${{ matrix.node }}, pnpm ${{ matrix.pnpm }}
+
     steps:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: ${{ matrix.pnpm }}
 
+      # No pnpm store cache: a cached build of node-pty skips its install
+      # script, which is the part that breaks on a new host — the compile, and
+      # node-gyp's first download of Node's headers.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: pnpm
+          node-version: ${{ matrix.node }}
 
       - run: pnpm install --frozen-lockfile
+
+      - name: The terminal's native module loads and spawns
+        run: node -e "require('node-pty').spawn('/bin/echo', ['ok']).onExit(({ exitCode }) => process.exit(exitCode))"
+
+      - name: Install left the checkout clean
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
 
       - name: Lint & format check
         run: pnpm run lint
