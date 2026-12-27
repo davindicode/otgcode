@@ -1,0 +1,49 @@
+# Settings pnpm used to read from the "pnpm" field in package.json. pnpm 12 no
+# longer reads that field at all, and warns about every key it ignored, so a
+# host that installed pnpm today got no overrides and no build scripts: the
+# advisory pins went unapplied and node-pty never compiled.
+
+# node-pty ships prebuilt binaries for macOS and Windows only, so everywhere
+# else it compiles pty.node at install time, and pnpm skips a dependency's build
+# scripts unless it is listed here. pnpm 10 only warns and exits 0 — the failure
+# surfaces later as "Failed to load native module: pty.node" — while pnpm 12
+# fails the install. The two releases spell the setting differently and each
+# ignores the other's key, so both are listed rather than pinning the toolchain.
+#
+# node-gyp is a devDependency because pnpm, unlike npm, does not supply one:
+# node-pty's install script calls bare `node-gyp`, which otherwise resolves to
+# whatever the machine happens to have (nothing on many, or a years-old distro
+# build that produces a pty.node that segfaults).
+onlyBuiltDependencies: # pnpm 10
+  - node-pty
+
+allowBuilds: # pnpm 12
+  node-pty: true
+  # Declined rather than allowed: esbuild has always had its build script
+  # skipped here and the bundle builds regardless. pnpm 12 fails an install over
+  # a script it was not told about either way, so it has to be named.
+  esbuild: false
+
+# Version-scoped overrides bump only the vulnerable major of transitive deps to
+# a patched release, leaving other resolved majors (e.g. path-to-regexp@0.1.x,
+# used by other tooling) untouched. minimatch@10 is replaced by 11 rather than a
+# patched 10: the amplification fix (GHSA-g3hv-75wg-m249) landed in 11.0.1 and
+# 10.x has no patched release, while its only consumer here is readdir-glob
+# under archiver, which asks for ^10.2.2 and uses the Minimatch class that 11
+# still exports. The patterns are ours — server/zip.ts names paths, it does not
+# take a glob from the client — so this closes an advisory rather than a
+# reachable hole.
+overrides:
+  'dompurify@3': '^3.5.0'
+  'ws@8': '^8.23.1'
+  'qs@6': '^6.16.0'
+  'path-to-regexp@8': '^8.4.0'
+  'picomatch@2': '^2.3.2'
+  'picomatch@4': '^4.0.4'
+  'follow-redirects@1': '^1.16.2'
+  'postcss@8': '^8.5.23'
+  '@babel/core@7': '^7.29.6'
+  'undici@8': '^8.12.2'
+  'minimatch@10': '^11.0.10'
+  'engine.io@6': '^6.6.13'
+  'tar@7': '^8.1.3'

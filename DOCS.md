@@ -832,10 +832,12 @@ WebSocket path.
 `node-pty` never compiled. It ships prebuilt binaries for macOS and Windows
 only, so everywhere else it builds `pty.node` during install — and **pnpm 10 and
 newer skip a dependency's build scripts unless the package is allowlisted**,
-while `pnpm install` still exits 0. OTG Code allowlists it:
+while pnpm 10 still exits 0 and pnpm 12 fails the install. OTG Code allowlists it:
 
-```json
-"pnpm": { "onlyBuiltDependencies": ["node-pty"] }
+```yaml
+# pnpm-workspace.yaml
+onlyBuiltDependencies: [node-pty]   # pnpm 10
+allowBuilds: { node-pty: true }     # pnpm 12
 ```
 
 `node-gyp` is a devDependency for the same reason: pnpm, unlike npm, does not

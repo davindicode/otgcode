@@ -202,8 +202,8 @@ fi
 #
 # node-pty ships prebuilt binaries for macOS and Windows only, so everywhere
 # else it compiles pty.node during install — and pnpm >= 10 skips a dependency's
-# build scripts unless it is allowlisted (pnpm.onlyBuiltDependencies in
-# package.json, which is now set). `pnpm install` exits 0 either way, so without
+# build scripts unless it is allowlisted (in pnpm-workspace.yaml, which names
+# it for both pnpm 10 and pnpm 12). `pnpm install` exits 0 either way, so without
 # this check the first sign of trouble was the server dying several steps later
 # with "Failed to load native module: pty.node".
 #
