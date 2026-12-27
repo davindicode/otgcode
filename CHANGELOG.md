@@ -9,14 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Node 22.19 and pnpm 10.6 are the minimums**, up from Node 20.19 and pnpm
-  10, and `start.sh` stops with the reason on anything older. Neither is a new
-  requirement so much as the old one being untrue: node-gyp, which builds the
-  terminal, crashed on Node 20 and on 22 before 22.19, and the security
-  overrides on tar and undici rule out an older node-gyp. pnpm 10.0–10.4
-  rejected the settings file outright, and 10.5 skipped its overrides and
-  rewrote the lockfile — a dirty checkout that blocked every in-app update
+- **0.3.0 declared Node 20.19 but never installed on it. The minimum is now
+  Node 22.19, and pnpm 10.6**, and `start.sh` stops with the reason on anything
+  older. node-gyp, which builds the terminal, crashes on Node 20 and on 22
+  before 22.19, and the security overrides on tar and undici rule out an older
+  node-gyp; Node 20 itself has had no security releases since April. pnpm
+  10.0–10.4 rejected the settings file outright, and 10.5 skipped its overrides
+  and rewrote the lockfile — a dirty checkout that blocked every in-app update
   after it.
+
+  **Updating a host that runs Node 20:** install Node 22.19 or newer first.
+  Until then Update stops before it touches the port, and the build you are on
+  keeps serving.
 
 ### Fixed
 
@@ -40,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   terminal, pnpm aborts rather than asking to rebuild a `node_modules` laid out
   by another major, and `start.sh` carried on with the old tree through every
   later update. It now lets pnpm rebuild it.
+- **pnpm 12 left dotenv's agent skills awaiting approval on every install.**
+  They are declined in `pnpm-workspace.yaml` now: nothing in this checkout
+  should take instructions from a dependency.
 
 ## [0.3.0] - 2026-12-26
 

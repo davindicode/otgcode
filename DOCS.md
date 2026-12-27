@@ -916,6 +916,14 @@ Then re-run `./start.sh`.
 - **The in-app Update and Stop do not work under a service manager.** They
   assume this process owns its lifecycle; `systemd` and friends own it instead.
   See [Not under a service manager](#not-under-a-service-manager).
+- **pnpm 12 can print `✗ 9 packages want Node.js ^22.22.2 || ^24.15.0 ||
+  >=26.0.0`.** That is those packages' own claim, not ours: five are jsdom and
+  what it pulls in, for the tests only, and four are node-gyp and its helpers,
+  run once to build the terminal. Nothing the server loads is among them.
+  OTG Code needs Node 22.19 or newer — the oldest node-gyp actually runs on,
+  measured from a cold cache, and what CI builds on — and copying their range
+  would refuse Node 22.19–22.22.1 and 24.0–24.14 for a warning. On Node 22.22.2,
+  24.15 or newer the line does not appear.
 - **The code editor loads from a CDN.** Monaco is fetched from jsDelivr at
   runtime rather than bundled, so the editor needs internet access even though
   everything else works offline.
