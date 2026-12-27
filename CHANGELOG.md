@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the tunnel, so cloudflared was always among them, and was killed with the
   old server; the new one found it gone and minted a new hostname. It now
   kills only the listener, as the `ss` path already did.
+- **A restart gave up a live tunnel when this machine could not reach its own
+  URL.** Taking the tunnel back over hung on fetching that URL from here, so
+  a resolver that had not caught up, an egress filter or a Cloudflare hiccup
+  on this host's path was enough to replace a working tunnel with a new
+  hostname. cloudflared is now asked directly over loopback — which hostname
+  it serves, and whether it is connected — before anything is given up, and a
+  recorded pid is signalled only if it is still a cloudflared for this port,
+  never whatever process inherited the number.
 
 ## [0.3.2] - 2027-01-02
 

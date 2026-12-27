@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configFile, loadConfig, localUsername } from "./auth.js";
@@ -139,6 +139,49 @@ function readLog(): string {
   }
 }
 
+/**
+ * Where cloudflared serves its metrics, from the line it logs when it starts.
+ * It picks the port itself (20241 and up), so the log is the only record.
+ */
+export function metricsAddress(log: string): string | null {
+  return log.match(/Starting metrics server on (127\.0\.0\.1:\d+)/)?.[1] ?? null;
+}
+
+/**
+ * Ask cloudflared itself, over loopback, whether it still serves `url` and
+ * holds a connection to Cloudflare's edge. No DNS and no round trip through
+ * the edge, so it answers when the public check cannot: a resolver that has
+ * not caught up, an egress filter, a Cloudflare hiccup on this machine's
+ * path. The hostname is compared, so a different tunnel that happens to have
+ * taken the same metrics port does not pass for ours.
+ */
+export async function tunnelAliveLocally(url: string, log = readLog()): Promise<boolean> {
+  const addr = metricsAddress(log);
+  if (!addr) return false;
+  try {
+    const signal = AbortSignal.timeout(2_000);
+    const qt = await fetch(`http://${addr}/quicktunnel`, { signal });
+    if (!qt.ok || ((await qt.json()) as { hostname?: string }).hostname !== new URL(url).hostname) return false;
+    return (await fetch(`http://${addr}/ready`, { signal })).ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `pid` is a cloudflared pointed at this port, by its command line. A
+ * recorded pid can be recycled by an unrelated process once the tunnel is
+ * gone, and that one is not ours to signal.
+ */
+export function isOurCloudflared(pid: number, port: number): boolean {
+  try {
+    const args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf-8" });
+    return args.includes("cloudflared") && args.includes(`localhost:${port}`);
+  } catch {
+    return false;
+  }
+}
+
 function killTunnel(pid: number): void {
   try {
     process.kill(pid);
@@ -228,9 +271,11 @@ async function spawnTunnelOnce(port: number, progress: Progress): Promise<string
  *
  * Reachability is the test, not the pid: we are already listening by the time
  * this runs, so a 2xx through that hostname proves the tunnel is alive *and*
- * still routed here. Anything else and it is killed rather than left running
- * beside the replacement — two quick tunnels for one app is the state nobody
- * can debug.
+ * still routed here. When that check fails, cloudflared is asked directly over
+ * loopback before anything is given up, because the public check can fail on
+ * this machine's DNS alone. Only a tunnel that fails both is replaced — and
+ * killed, if it is still ours, rather than left running beside the
+ * replacement: two quick tunnels for one app is the state nobody can debug.
  */
 async function adoptTunnel(port: number): Promise<string | null> {
   const state = readTunnelState(port);
@@ -240,9 +285,14 @@ async function adoptTunnel(port: number): Promise<string | null> {
   const { ok, detail } = await probe(state.url, { attempts: 2, gapMs: 1_500, timeoutMs: 5_000 });
   check.stop();
 
-  if (!ok) {
+  // A failed public check is not enough to give the hostname up: replacing a
+  // live tunnel loses the URL for good, which on a machine reached only
+  // through it is a lockout. cloudflared gets the last word.
+  const aliveLocally = !ok && (await tunnelAliveLocally(state.url));
+
+  if (!ok && !aliveLocally) {
     console.log(dim(`  Previous tunnel no longer answering (${detail}) — starting a new one`));
-    killTunnel(state.pid);
+    if (isOurCloudflared(state.pid, port)) killTunnel(state.pid);
     clearTunnelState();
     return null;
   }
@@ -250,7 +300,12 @@ async function adoptTunnel(port: number): Promise<string | null> {
   mainTunnelPid = state.pid;
   console.log(`\n  Tunnel URL: ${link(state.url)} ${dim("(kept from the previous run)")}\n`);
   printTunnelPrivacyWarning();
-  console.log(`  ${green(TICK)} Tunnel reachable from this machine ${dim(`(${detail})`)}`);
+  if (ok) {
+    console.log(`  ${green(TICK)} Tunnel reachable from this machine ${dim(`(${detail})`)}`);
+  } else {
+    console.log(`  ${yellow(WARN)} Couldn't reach the URL from this machine ${dim(`(${detail})`)}`);
+    console.log(dim("     cloudflared reports it connected and serving this hostname, so it was kept."));
+  }
   return state.url;
 }
 
