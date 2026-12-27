@@ -181,9 +181,16 @@ printf '  %s%s%s\n\n' "$DIM" "$(printf "%0.s$RULE" $(seq 1 38))" "$RESET"
 # output; the Native modules step below reports it with the fix instead, so a
 # tree that is otherwise complete is allowed through with a warning.
 DEPS_NOTE="$STEP_LOG.deps"
+# A node_modules laid out by another pnpm major (pnpm itself upgraded since the
+# last install) has to be rebuilt, and pnpm asks before deleting it. With no TTY
+# — the in-app update, nohup, a service — that question is an abort
+# (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY), and the fallback below would
+# then carry on with the old tree, silently never syncing dependencies again.
+# The directory is pnpm's own output, so rebuilding it unasked loses nothing.
+NO_PURGE_PROMPT=--config.confirm-modules-purge=false
 sync_deps() {
-  pnpm install --frozen-lockfile && return 0
-  pnpm install && return 0
+  pnpm install --frozen-lockfile "$NO_PURGE_PROMPT" && return 0
+  pnpm install "$NO_PURGE_PROMPT" && return 0
   node -e 'require.resolve("react-router");require.resolve("express");require.resolve("node-pty/package.json")' 2>/dev/null || return 1
   : > "$DEPS_NOTE"
 }
