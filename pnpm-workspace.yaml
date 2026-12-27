@@ -10,10 +10,19 @@
 # fails the install. The two releases spell the setting differently and each
 # ignores the other's key, so both are listed rather than pinning the toolchain.
 #
-# node-gyp is a devDependency because pnpm, unlike npm, does not supply one:
-# node-pty's install script calls bare `node-gyp`, which otherwise resolves to
-# whatever the machine happens to have (nothing on many, or a years-old distro
-# build that produces a pty.node that segfaults).
+# pnpm, unlike npm, does not supply a node-gyp, and node-pty's install script
+# calls a bare `node-gyp` — which otherwise resolves to whatever the machine
+# happens to have: nothing on many, or a years-old distro build that produces a
+# pty.node that segfaults. Being a devDependency of ours is not enough on its
+# own: pnpm runs dependency build scripts before it links the project's own
+# node_modules/.bin, so on a fresh clone the install still died with
+# "node-gyp: command not found". Declared as node-pty's own dependency (the
+# extension below), it is installed first and put on that script's PATH.
+packageExtensions:
+  node-pty@1:
+    dependencies:
+      node-gyp: '^13.1.0'
+
 onlyBuiltDependencies: # pnpm 10
   - node-pty
 
