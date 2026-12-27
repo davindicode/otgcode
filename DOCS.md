@@ -840,10 +840,21 @@ onlyBuiltDependencies: [node-pty]   # pnpm 10
 allowBuilds: { node-pty: true }     # pnpm 12
 ```
 
-`node-gyp` is a devDependency for the same reason: pnpm, unlike npm, does not
-supply one, and node-pty's install script calls bare `node-gyp`. Without it the
-install fails with `sh: node-gyp: command not found`, or silently uses whatever
-the machine happens to have.
+`node-gyp` is declared for the same reason: pnpm, unlike npm, does not supply
+one, and node-pty's install script calls bare `node-gyp`. Without it the install
+fails with `sh: node-gyp: command not found`, or silently uses whatever the
+machine happens to have. It is a devDependency, which is what `start.sh`
+rebuilds with, and also — through `packageExtensions` — a dependency of node-pty
+itself. The second is the one the install needs: pnpm runs dependency build
+scripts before it links the project's own `node_modules/.bin`, so on a fresh
+clone the devDependency alone is not yet on that script's PATH.
+
+```yaml
+# pnpm-workspace.yaml
+packageExtensions:
+  node-pty@1:
+    dependencies: { node-gyp: '^13.1.0' }
+```
 
 A fresh `pnpm install` therefore compiles it. If the compile failed, or you are
 on an older checkout, `./start.sh` catches it at the **Native modules** step and
@@ -867,7 +878,7 @@ crash on every load rather than failing cleanly. Debian and Ubuntu ship
 measured at 0/10 successful loads, against 10/10 for the same source under a
 current node-gyp.
 
-The local devDependency is what prevents it, so this only bites a checkout that
+The pinned `node-gyp` is what prevents it, so this only bites a checkout that
 predates it. Rebuild with the local one:
 
 ```bash
