@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **An in-app Update lost the tunnel URL whenever `lsof` was installed.**
+  `start.sh` freed the port with `lsof -ti:PORT`, which lists every process
+  with a connection to it, not only the one listening, and cloudflared holds
+  one for each request it forwards. Update is clicked in a tab served through
+  the tunnel, so cloudflared was always among them, and was killed with the
+  old server; the new one found it gone and minted a new hostname. It now
+  kills only the listener, as the `ss` path already did.
+
 ## [0.3.2] - 2027-01-02
 
 ### Added

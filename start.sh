@@ -316,10 +316,15 @@ run_step "Production build" pnpm run build
 # Killed outright it skips the handler, cloudflared keeps running, and the
 # server starting below takes it back over. Nothing is lost to the harsher
 # signal: the old process holds no state that is not already on disk.
+#
+# Only the listening socket, never `lsof -ti:PORT`: that also lists every
+# process with a connection to the port, and cloudflared holds one for each
+# request it is forwarding. An Update is clicked in a tab served through the
+# tunnel, so it always is — and the tunnel was killed with the server.
 FREED=false
 if command -v lsof &>/dev/null; then
-  if lsof -ti:"$PORT" >/dev/null 2>&1; then FREED=true; fi
-  lsof -ti:"$PORT" 2>/dev/null | xargs kill -9 2>/dev/null || true
+  if lsof -ti tcp:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then FREED=true; fi
+  lsof -ti tcp:"$PORT" -sTCP:LISTEN 2>/dev/null | xargs kill -9 2>/dev/null || true
 elif command -v ss &>/dev/null; then
   PID=$(ss -tlnp "sport = :$PORT" 2>/dev/null | grep -oP 'pid=\K[0-9]+' | head -1)
   if [ -n "$PID" ]; then FREED=true; kill -9 "$PID" 2>/dev/null || true; fi
