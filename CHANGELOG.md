@@ -5,6 +5,42 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Node 22.19 and pnpm 10.6 are the minimums**, up from Node 20.19 and pnpm
+  10, and `start.sh` stops with the reason on anything older. Neither is a new
+  requirement so much as the old one being untrue: node-gyp, which builds the
+  terminal, crashed on Node 20 and on 22 before 22.19, and the security
+  overrides on tar and undici rule out an older node-gyp. pnpm 10.0–10.4
+  rejected the settings file outright, and 10.5 skipped its overrides and
+  rewrote the lockfile — a dirty checkout that blocked every in-app update
+  after it.
+
+### Fixed
+
+- **Installing with pnpm 12 — what `npm install -g pnpm` gives you today —
+  skipped node-pty's build and every security override.** pnpm 12 no longer
+  reads the `pnpm` field in package.json, so the settings moved to
+  `pnpm-workspace.yaml`, which pnpm 10.6 onwards and 12 both read.
+- **A first install on a new machine could not build the terminal.** pnpm runs
+  node-pty's build before it links the project's own `node-gyp`, so the
+  install died with `node-gyp: command not found`; `start.sh` only got through
+  by rebuilding afterwards, with a warning that a build script had failed. And
+  the node-gyp it then used could not unpack Node's headers past the tar 8
+  override (`extract needs input or file`) — invisible on any machine that
+  already had them cached. node-gyp is now node-pty's own dependency, at 13.2,
+  the first release written for tar 8.
+- **A host without npm could not start, and Update took its server down.** The
+  server was launched with `npx tsx`, and the in-app update spawned `npx` with
+  no error handler — and npx comes with npm, which a distro's nodejs package or
+  a standalone pnpm does not include. Both now run the project's own tsx.
+- **Upgrading pnpm across a major stopped dependencies syncing.** Without a
+  terminal, pnpm aborts rather than asking to rebuild a `node_modules` laid out
+  by another major, and `start.sh` carried on with the old tree through every
+  later update. It now lets pnpm rebuild it.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
