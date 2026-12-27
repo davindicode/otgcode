@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   **Updating a host that runs Node 20:** install Node 22.19 or newer first.
   Until then Update stops before it touches the port, and the build you are on
-  keeps serving.
+  keeps serving — but the checkout has already moved to the new version, so a
+  restart fails the same way until Node is upgraded.
 
 ### Fixed
 

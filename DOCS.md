@@ -917,8 +917,8 @@ Then re-run `./start.sh`.
   assume this process owns its lifecycle; `systemd` and friends own it instead.
   See [Not under a service manager](#not-under-a-service-manager).
 - **pnpm 12 can print `✗ 9 packages want Node.js ^22.22.2 || ^24.15.0 ||
-  >=26.0.0`.** That is those packages' own claim, not ours: five are jsdom and
-  what it pulls in, for the tests only, and four are node-gyp and its helpers,
+  >=26.0.0`.** That is those packages' own claim, not ours: four are jsdom and
+  what it pulls in, for the tests only, and five are node-gyp and its helpers,
   run once to build the terminal. Nothing the server loads is among them.
   OTG Code needs Node 22.19 or newer — the oldest node-gyp actually runs on,
   measured from a cold cache, and what CI builds on — and copying their range
