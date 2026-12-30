@@ -104,6 +104,10 @@ const TMUX_GENERAL_KEYS: QuickKey[] = [
    * did nothing at all.
    */
   { label: "y", key: "y", title: "Answer yes to a tmux (y/n) prompt" },
+  // And no, for both tmux's prompt and the (y/n) a coding CLI running inside
+  // this tab puts up — a tmux tab shows these keys instead of a CLI keyboard,
+  // so this row is the only way to answer one.
+  { label: "n", key: "n", title: "Answer no to a (y/n) prompt" },
 ];
 
 // Grouped by what each control acts on, one group shown at a time.

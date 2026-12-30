@@ -213,10 +213,12 @@ so both keys are there and each says which mode it belongs to. Selecting and
 copying are not buttons: tmux binds those with nothing in common between its
 two key tables, while a drag copies under both, so that is the way to do it.
 
-Esc, Enter and **y** sit above the groups, since any group can raise a tmux
-list or prompt and the way out of one does not depend on which group is open.
-`y` is there because tmux asks `(y/n)` before killing a window or a pane and
-takes only that key — it reads Enter as no.
+Esc, Enter, **y** and **n** sit above the groups, since any group can raise a
+tmux list or prompt and the way out of one does not depend on which group is
+open. `y` is there because tmux asks `(y/n)` before killing a window or a pane
+and takes only that key — it reads Enter as no. `n` answers that prompt, and
+the `(y/n)` a coding CLI inside the tab puts up: a tmux tab shows these keys
+rather than a CLI keyboard, so this row is the only way to answer one.
 
 ### Copying out of a CLI lands on your clipboard
 
