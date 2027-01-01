@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A session that lapsed while the app was open lost the tabs and layout
+  changed since.** The workspace write queue cleared itself before each
+  request and swallowed the failure, so everything queued in the window
+  between the session ending and the next request noticing it was discarded —
+  and the reload after signing back in then read the copy on the host, which
+  had never received it. A refused write is now held in `sessionStorage`,
+  under the account that made it, and replayed over the host's copy on the
+  next load.
 - **After an in-app update the version row and the build row disagreed.** The
   update fetched `main` but not the tags, so `git describe` stamped the build
   with the distance from the previous release — `v0.3.1-2-gabec70b` beside a

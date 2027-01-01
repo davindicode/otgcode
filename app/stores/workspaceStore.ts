@@ -11,6 +11,7 @@ import {
   type Theme,
   type Workspace,
 } from "~/lib/workspace.shared";
+import { useAuthStore } from "~/stores/authStore";
 
 /**
  * Mirrors the workspace file on the host. Layout and open tabs live there
@@ -55,6 +56,58 @@ const WRITE_DELAY_MS = 600;
 let pending: Partial<Workspace> = {};
 let timer: ReturnType<typeof setTimeout> | null = null;
 
+/**
+ * Where a write that failed waits for the next load.
+ *
+ * A session can lapse while the app still looks signed in — the socket stays
+ * authenticated from its handshake, so nothing notices until a request answers
+ * 401 — and the lock screen then forces a reload. Patches queued in that
+ * window used to be cleared before the request and their failure swallowed, so
+ * the tabs, split and theme from it were simply gone: hydrate read the copy on
+ * the host, which had never received them.
+ *
+ * `sessionStorage` because the lifetime wanted is exactly this tab's: per tab,
+ * survives the reload, emptied when the tab closes. It holds the account it
+ * was written under, since the reload may be followed by somebody else signing
+ * in on the same tab, and their workspace is not the place to replay it.
+ */
+const PENDING_KEY = "otg.workspace.pending";
+
+function accountId(): string {
+  return useAuthStore.getState().account?.id ?? "";
+}
+
+function stash(patch: Partial<Workspace>): void {
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ for: accountId(), patch }));
+  } catch {
+    // Private mode or a full quota: the in-memory copy is still there, and a
+    // later write in this tab still carries it.
+  }
+}
+
+/** Reads the stash and clears it: a patch is replayed once or not at all. */
+function takeStash(): Partial<Workspace> {
+  try {
+    const raw = sessionStorage.getItem(PENDING_KEY);
+    sessionStorage.removeItem(PENDING_KEY);
+    if (!raw) return {};
+    const held = JSON.parse(raw) as { for?: string; patch?: Partial<Workspace> };
+    if (held.for !== accountId()) return {};
+    return held.patch ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Hold on to a write that did not land, without losing a newer one. */
+function keep(body: Partial<Workspace>): void {
+  // Anything queued since the request went out describes a later state, so it
+  // wins over the same key in the one coming back.
+  pending = { ...body, ...pending };
+  stash(pending);
+}
+
 function queue(patch: Partial<Workspace>) {
   pending = { ...pending, ...patch };
   if (timer) clearTimeout(timer);
@@ -75,9 +128,13 @@ function flush() {
     body: JSON.stringify(body),
     // Survives the request outliving the page on a refresh or tab close.
     keepalive: true,
-  }).catch(() => {
-    // Persistence is a convenience; a failed write must not disturb the UI.
-  });
+  })
+    .then((res) => {
+      // A failed write must not disturb the UI — but it must not be silently
+      // discarded either, which is what `keep` is for.
+      if (!res.ok) keep(body);
+    })
+    .catch(() => keep(body));
 }
 
 if (typeof window !== "undefined") {
@@ -125,10 +182,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   restored: null,
 
   hydrate: async () => {
+    // What the last load of this tab could not save, applied over the host's
+    // copy and written back — see PENDING_KEY.
+    const unsaved = takeStash();
     try {
       const res = await fetch("/api/workspace");
       if (!res.ok) throw new Error("unavailable");
-      const data = (await res.json()) as Workspace;
+      const data = { ...((await res.json()) as Workspace), ...unsaved };
       set({
         loaded: true,
         theme: data.theme,
@@ -142,8 +202,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         split: data.split,
         restored: data,
       });
+      if (Object.keys(unsaved).length > 0) queue(unsaved);
     } catch {
       set({ loaded: true });
+      // The host is unreachable, not uninterested: keep the patch for the load
+      // after this one rather than spending it here.
+      if (Object.keys(unsaved).length > 0) keep(unsaved);
     }
   },
 
