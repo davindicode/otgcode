@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the row had no way to answer no — and nor did tmux's own prompt, where Enter
   reads as no but nothing said so.
 
+### Fixed
+
+- **After an in-app update the version row and the build row disagreed.** The
+  update fetched `main` but not the tags, so `git describe` stamped the build
+  with the distance from the previous release — `v0.3.1-2-gabec70b` beside a
+  version row already reading 0.3.2 — and it stayed that way until something
+  else fetched a tag.
+
 ## [0.3.1] - 2026-12-27
 
 ### Changed

@@ -185,7 +185,10 @@ export function relaunchArgs(port: number, tunnel: boolean): string[] {
 async function applyUpdate(port: number, tunnel: boolean, serverPid: number): Promise<void> {
   try {
     writeProgress("updating", "Fetching main");
-    git(["fetch", "--quiet", "origin", "main"]);
+    // `--tags` because the build stamps itself with `git describe`: without the
+    // release's tag the host would report `v0.3.1-2-gabec70b` forever and show
+    // a build row next to a version row that already agrees with it.
+    git(["fetch", "--quiet", "--tags", "origin", "main"]);
     git(["checkout", "--quiet", "main"]);
     git(["merge", "--ff-only", "--quiet", "origin/main"]);
     writeProgress("restarting", `Building ${git(["rev-parse", "--short", "HEAD"])} and restarting`);
