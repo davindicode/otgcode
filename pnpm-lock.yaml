@@ -19,9 +19,10 @@ overrides:
   minimatch@11: ^11.0.33
   '@isaacs/nonrecursive-glob-match@1': ^1.1.15
   engine.io@6: ^6.6.13
-  tar@7: ^8.2.5
-  tar@8: ^8.2.5
+  tar@7: 8.2.4
+  tar@8: 8.2.4
   parse5@8: ^8.1.1
+  entities@9: 9.0.0
   semver@6: ^6.3.2
   semver@7: ^7.8.6
 
@@ -1447,8 +1448,8 @@ packages:
     resolution: {integrity: sha512-QnT3ioXm47iCbUZ4yz+I04XStINU9hslvd0XuifFqp9VjkEP3tOAhmhfbRCn4W5uFlpP76XqzFh4eQ8wRGRWMQ==}
     engines: {node: '>=10.13.0'}
 
-  entities@9.0.1:
-    resolution: {integrity: sha512-YJs5PJ5WPR5MgMFhLzlhcNsLsL/x9jb3XX57cT6K8CrqsONOJO5kRF54EFpTf8lyPu4xco6xXstrxJscfMa+Ew==}
+  entities@9.0.0:
+    resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
     engines: {node: '>=20.19.0'}
 
   env-paths@2.2.1:
@@ -2247,8 +2248,8 @@ packages:
   tar-stream@3.2.2:
     resolution: {integrity: sha512-+8NeqHRjQWH9nYlwo2gamAMImZCVzI4UoEgDpWorBt9OEfppiZn+uSkskzQKPWIZyji/C8fpWO7u69G0DX0tbg==}
 
-  tar@8.2.5:
-    resolution: {integrity: sha512-JHDk3SXXxk0I/sPA8NIBN4q8vsPMZVXKFE5lDs9c/5nTpmC2SjAhOnj7UERDyEnHzRxOW5vOSZ+IiIQUpTyQkA==}
+  tar@8.2.4:
+    resolution: {integrity: sha512-AuMVS/ogNu+hQOm99w0Xp5ploZmO7EbPxXEV7hwy3E5IWj5eRdoO8CaXRdHHhascsTVN7DcGrVTb/YWpOajjiw==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -3660,7 +3661,7 @@ snapshots:
       graceful-fs: 4.2.12
       tapable: 2.3.4
 
-  entities@9.0.1: {}
+  entities@9.0.0: {}
 
   env-paths@2.2.1: {}
 
@@ -4116,7 +4117,7 @@ snapshots:
       nopt: 10.0.1
       proc-log: 7.0.0
       semver: 7.8.6
-      tar: 8.2.5
+      tar: 8.2.4
       tinyglobby: 0.2.17
       undici: 8.12.3
       which: 7.0.0
@@ -4152,7 +4153,7 @@ snapshots:
 
   parse5@8.1.1:
     dependencies:
-      entities: 9.0.1
+      entities: 9.0.0
 
   parseurl@1.3.3: {}
 
@@ -4498,7 +4499,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@8.2.5: {}
+  tar@8.2.4: {}
 
   teex@1.0.1:
     dependencies:
