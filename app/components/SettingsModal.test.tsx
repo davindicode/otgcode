@@ -82,7 +82,7 @@ describe("adding an account", () => {
     const { onClose } = await open();
     await userEvent.click(screen.getByRole("button", { name: "Add account" }));
     await userEvent.type(screen.getByLabelText("Username"), "bob");
-    await userEvent.type(screen.getByPlaceholderText("Their password"), "hunter2");
+    await userEvent.type(screen.getByPlaceholderText("Their password"), "hunter2x");
     await userEvent.click(
       within(screen.getByRole("dialog", { name: "Add an account" })).getByRole("button", { name: "Add" }),
     );
@@ -90,7 +90,7 @@ describe("adding an account", () => {
     expect(calls).toContainEqual({
       url: "/api/auth/users",
       method: "POST",
-      body: { username: "bob", password: "hunter2", role: "user" },
+      body: { username: "bob", password: "hunter2x", role: "user" },
     });
     // The mousedown that submitted it is "outside" the panel — this is the
     // whole reason the panel stands down while a popup is up.
@@ -106,7 +106,7 @@ describe("adding an account", () => {
       within(screen.getByRole("dialog", { name: "Add an account" })).getByRole("button", { name: "Add" }),
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("at least 6 characters");
+    expect(screen.getByRole("alert")).toHaveTextContent("at least 8 characters");
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 });

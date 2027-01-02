@@ -42,7 +42,7 @@ afterEach(() => {
 
 describe("a password that arrives on stdin", () => {
   it("is held to the same minimum as one that is typed", () => {
-    expect(cli(["add", "ada", "--admin", "--password-stdin"], "hunter2\n").status).toBe(0);
+    expect(cli(["add", "ada", "--admin", "--password-stdin"], "hunter2x\n").status).toBe(0);
     const before = config().users[0].passwordHash;
 
     // The hole this covers: `--password-stdin` went straight to the hash, so
@@ -55,14 +55,14 @@ describe("a password that arrives on stdin", () => {
 
     const short = cli(["add", "eve", "--password-stdin"], "abc\n");
     expect(short.status).not.toBe(0);
-    expect(short.out).toMatch(/at least 6 characters/);
+    expect(short.out).toMatch(/at least 8 characters/);
     expect(config().users).toHaveLength(1);
   });
 });
 
 describe("rotating the session secret", () => {
   it("does not take the instance name with it", () => {
-    expect(cli(["add", "ada", "--admin", "--password-stdin"], "hunter2\n").status).toBe(0);
+    expect(cli(["add", "ada", "--admin", "--password-stdin"], "hunter2x\n").status).toBe(0);
     const seeded = config();
     writeFileSync(join(dir as string, "config.json"), JSON.stringify({ ...seeded, instanceName: "build-box" }));
 

@@ -400,10 +400,20 @@ machine.
 - Salted **scrypt** hashes in `~/.otgcode/config.json` (mode 600); sessions are
   signed HttpOnly cookies naming the account, signed with a key derived from
   that account's password hash — so changing a password or removing the account
-  signs out every device holding it, and only those
+  signs out every device holding it, and only those. The cookie carries
+  `Secure` when the request arrived over HTTPS, which through the tunnel is
+  every request; over plain HTTP on the LAN it cannot, or the browser would
+  never send it back
+- **A signed-out session loses its terminal too.** A socket's credential is the
+  cookie it connected with, so it is checked again every minute and the socket
+  dropped when it stops verifying — otherwise a password change left the shell
+  on an already-open socket running while HTTP was being refused
 - Failed logins back off exponentially rather than locking out, so a stranger
   with the URL cannot deny you your own machine. One shared backoff, not one
-  per name, so stalling cannot be used to discover which names exist
+  per name, so stalling cannot be used to discover which names exist — and one
+  password check at a time across the server, so attempts sent in parallel wait
+  their turn instead of bypassing the backoff and burning the CPU the terminals
+  need
 - A wrong username and a wrong password give the same answer, in the same time
 - **The lock screen names neither the machine nor the OS user.** It used to,
   which handed anyone holding the URL the username to go and attack

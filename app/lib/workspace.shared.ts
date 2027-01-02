@@ -70,7 +70,7 @@ export interface Workspace {
 }
 
 /** Also enforced server-side in auth.ts. */
-export const MIN_PASSWORD_LENGTH = 6;
+export const MIN_PASSWORD_LENGTH = 8;
 
 /** One pane, or two side by side. Three was not worth two dividers. */
 export type PaneCount = 1 | 2;

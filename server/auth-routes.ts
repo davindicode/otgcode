@@ -32,6 +32,29 @@ import { activeSessionFor } from "./presence.js";
 
 const throttle = createLoginThrottle();
 
+/**
+ * Password checks, one at a time across the whole server.
+ *
+ * The backoff was a `sleep` inside each request, so a hundred attempts at once
+ * each waited the same five milliseconds-to-seconds in parallel and the delay
+ * bounded nothing. And `scryptSync` is deliberately expensive and blocks the
+ * event loop, so that flood also starved the terminals of whoever was signed
+ * in. Serialising makes the backoff a rate rather than a pause, and keeps the
+ * cost of guessing to one core's worth of scrypt.
+ */
+let inLine: Promise<unknown> = Promise.resolve();
+
+export function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const turn = inLine.then(work, work);
+  // The queue must not inherit a rejection, or every later attempt fails with
+  // somebody else's error.
+  inLine = turn.then(
+    () => undefined,
+    () => undefined,
+  );
+  return turn;
+}
+
 function sleep(ms: number): Promise<void> {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
@@ -108,12 +131,12 @@ export function requireAdmin(req: Request, res: Response, action = "manage accou
  * matters here runs after a password change — and the key the new token has
  * to be signed with is the one that write just created.
  */
-function grantSession(res: Response, userId: string, stay: boolean): void {
+function grantSession(req: Request, res: Response, userId: string, stay: boolean): void {
   const config = loadConfig();
   const user = findUserById(config, userId);
   if (!user) return;
   const ttl = stay ? SESSION_TTL_MS : SITTING_TTL_MS;
-  res.setHeader("Set-Cookie", sessionCookie(issueToken(config, user, Date.now(), ttl)));
+  res.setHeader("Set-Cookie", sessionCookie(issueToken(config, user, Date.now(), ttl), arrivedOverHttps(req)));
 }
 
 /**
@@ -127,6 +150,25 @@ function grantSession(res: Response, userId: string, stay: boolean): void {
 function staysSignedIn(req: Request): boolean {
   const session = requestSession(req.headers.cookie);
   return !!session && session.expiresAt - session.issuedAt > SITTING_TTL_MS;
+}
+
+/**
+ * Whether this request reached us over HTTPS, for the cookie's `Secure`.
+ *
+ * `x-forwarded-proto` is believed only from loopback, which is where
+ * `cloudflared` and any local reverse proxy connect from; anyone else claiming
+ * it is on a network where the header is theirs to forge.
+ */
+function arrivedOverHttps(req: Request): boolean {
+  if (req.protocol === "https") return true;
+  const peer = req.socket.remoteAddress ?? "";
+  if (peer !== "127.0.0.1" && peer !== "::1" && peer !== "::ffff:127.0.0.1") return false;
+  return (
+    String(req.headers["x-forwarded-proto"] ?? "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase() === "https"
+  );
 }
 
 /**
@@ -147,7 +189,7 @@ function renewIfDue(req: Request, res: Response, session: Session, now = Date.no
   const user = findUserById(config, session.userId);
   if (!user) return session.expiresAt;
   const ttl = staysSignedIn(req) ? SESSION_TTL_MS : SITTING_TTL_MS;
-  res.setHeader("Set-Cookie", sessionCookie(issueToken(config, user, now, ttl)));
+  res.setHeader("Set-Cookie", sessionCookie(issueToken(config, user, now, ttl), arrivedOverHttps(req)));
   return now + ttl;
 }
 
@@ -168,8 +210,12 @@ export function mountAuthRoutes(app: Express): void {
     // a request. Without it a session would expire under someone mid-session;
     // with it on every request instead, a tab polling in the background would
     // keep one alive forever.
-    const expiresAt =
-      session && req.query.active === "1" ? renewIfDue(req, res, session) : (session?.expiresAt ?? null);
+    // Same-origin only: a renewal triggered by a link somebody clicked is not
+    // this tab being used, and `SameSite=Lax` sends the cookie on a top-level
+    // navigation. It extends nothing an attacker does not already hold, but the
+    // flag means "a person is here", so it answers to the app alone.
+    const used = req.query.active === "1" && req.get("sec-fetch-site") === "same-origin";
+    const expiresAt = session && used ? renewIfDue(req, res, session) : (session?.expiresAt ?? null);
     // Who holds this user's app session. Only answerable once we know who is
     // asking: before sign-in there is no account to ask about, and taking a
     // username here to look one up would tell a stranger which names exist and
@@ -220,29 +266,36 @@ export function mountAuthRoutes(app: Express): void {
       staySignedIn?: unknown;
     };
     // One bucket, not one per name: per-name buckets would let a stranger
-    // discover which names exist by watching which ones start to stall.
-    await sleep(throttle.delayMs("login"));
+    // discover which names exist by watching which ones start to stall. And
+    // one attempt at a time across the server, so the wait is a rate — see
+    // `oneAtATime`.
+    const user = await oneAtATime(async () => {
+      await sleep(throttle.delayMs("login"));
+      const found = typeof username === "string" ? findUserByName(config, username) : undefined;
+      // The same answer either way, and the same work either way — a missing
+      // account must not come back faster than a wrong password, or the timing
+      // tells you which names are real.
+      const hash = found?.passwordHash ?? null;
+      const ok = typeof password === "string" && verifyPassword(password, hash) && !!found;
+      if (!ok || !found) {
+        throttle.recordFailure("login");
+        return null;
+      }
+      throttle.reset("login");
+      return found;
+    });
 
-    const user = typeof username === "string" ? findUserByName(config, username) : undefined;
-    // The same answer either way, and the same work either way — a missing
-    // account must not come back faster than a wrong password, or the timing
-    // tells you which names are real.
-    const hash = user?.passwordHash ?? null;
-    const ok = typeof password === "string" && verifyPassword(password, hash) && !!user;
-
-    if (!ok || !user) {
-      throttle.recordFailure("login");
+    if (!user) {
       res.status(401).json({ error: "Incorrect username or password" });
       return;
     }
 
-    throttle.reset("login");
-    grantSession(res, user.id, staySignedIn === true);
+    grantSession(req, res, user.id, staySignedIn === true);
     res.json({ ok: true, user: publicUser(user) });
   });
 
-  router.post("/logout", (_req, res) => {
-    res.setHeader("Set-Cookie", clearedSessionCookie());
+  router.post("/logout", (req, res) => {
+    res.setHeader("Set-Cookie", clearedSessionCookie(arrivedOverHttps(req)));
     res.json({ ok: true });
   });
 
@@ -430,8 +483,13 @@ export function mountAuthRoutes(app: Express): void {
       // answers whether a guess at a password was right, so without it an
       // admin could sit here and work out a peer admin's. One shared bucket,
       // so guessing at several accounts does not get several budgets.
-      await sleep(throttle.delayMs("password"));
-      if (typeof currentPassword !== "string" || !verifyPassword(currentPassword, target.passwordHash)) {
+      // Behind the gate, so not a way in — but the same scrypt on the same
+      // event loop, so it waits its turn with the logins.
+      const proved = await oneAtATime(async () => {
+        await sleep(throttle.delayMs("password"));
+        return typeof currentPassword === "string" && verifyPassword(currentPassword, target.passwordHash);
+      });
+      if (!proved) {
         throttle.recordFailure("password");
         res.status(401).json({
           error:
@@ -457,7 +515,7 @@ export function mountAuthRoutes(app: Express): void {
     });
     // Only when it was your own: every other session this request holds is
     // still signed under a key that did not move.
-    if (me.id === target.id) grantSession(res, me.id, stay);
+    if (me.id === target.id) grantSession(req, res, me.id, stay);
     res.json({ ok: true });
   });
 
@@ -468,12 +526,40 @@ export function mountAuthRoutes(app: Express): void {
  * Reject socket connections without a valid session. Without this the login
  * screen would be cosmetic — the terminal is driven entirely over Socket.IO.
  */
+/**
+ * How often a connected socket's credential is checked again.
+ *
+ * The handshake's cookie is all a socket ever has, read once when it connects
+ * — so revoking a session used to miss the one channel that holds a shell: a
+ * password change, and even deleting the account, left every open socket
+ * working until it happened to drop. HTTP was refused immediately and the
+ * terminal carried on.
+ *
+ * A minute is the resolution of "you are no longer signed in", which is the
+ * same order as noticing it in the browser, and it costs one config read per
+ * connected socket — and there are as many of those as there are open tabs.
+ */
+const RECHECK_EVERY_MS = 60_000;
+
 export function gateSocketIO(io: SocketIOServer): void {
   io.use((socket, next) => {
-    if (requestUser(socket.handshake.headers.cookie)) {
-      next();
+    if (!requestUser(socket.handshake.headers.cookie)) {
+      next(new Error("unauthorized"));
       return;
     }
-    next(new Error("unauthorized"));
+
+    // Dropping the socket is the whole fix: the client reconnects by itself,
+    // and the handshake decides what that means. A session that was renewed
+    // in the meantime comes straight back with the cookie the browser holds
+    // now; one that was revoked is refused with "unauthorized", which is
+    // already what puts the lock screen up.
+    const timer = setInterval(() => {
+      if (requestUser(socket.handshake.headers.cookie)) return;
+      clearInterval(timer);
+      socket.disconnect(true);
+    }, RECHECK_EVERY_MS);
+    socket.on("disconnect", () => clearInterval(timer));
+
+    next();
   });
 }

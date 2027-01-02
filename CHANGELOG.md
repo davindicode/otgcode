@@ -14,6 +14,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the row had no way to answer no — and nor did tmux's own prompt, where Enter
   reads as no but nothing said so.
 
+### Security
+
+- **Signing an account out did not reach a socket it already had open.** The
+  handshake's cookie was read once, when the socket connected, and never again
+  — so an expired session, a password change, and even deleting the account
+  left every open terminal working until that socket happened to drop, while
+  HTTP was refused immediately. A connected socket is now re-checked every
+  minute and dropped when its session no longer verifies; the client reconnects
+  by itself, and the handshake decides whether that means carrying on or the
+  lock screen.
+- **The login backoff delayed each attempt but bounded no rate.** It was a
+  sleep inside each request, so a hundred attempts at once each waited in
+  parallel — and `scryptSync` blocks the event loop, so the same flood also
+  starved the terminals of whoever was signed in. Password checks are now run
+  one at a time across the server.
+- **The session cookie carries `Secure` when the request arrived over HTTPS**,
+  which through the quick tunnel is every request. Not unconditional: the
+  default mode also binds the LAN over plain HTTP, where a `Secure` cookie
+  would never be sent back. `X-Forwarded-Proto` is believed only from
+  loopback, where `cloudflared` connects from.
+- **Passwords must now be eight characters, up from six.** Existing ones are
+  not invalidated, since nothing re-checks a password that already verifies —
+  but six was the weakest number in front of a shell on a public URL.
+- **Only the app itself may say a session is in use.** `active=1` is honoured
+  on a same-origin request and ignored otherwise, so a link somebody clicked
+  cannot extend a session under `SameSite=Lax`.
+
 ### Fixed
 
 - **A 30-minute session expired while you were using it.** Both session

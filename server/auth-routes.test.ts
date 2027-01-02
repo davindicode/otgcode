@@ -27,7 +27,7 @@ async function serve(accounts: { name: string; role: "admin" | "user" }[]) {
   const { resetPresence } = await import("./presence");
   resetPresence();
 
-  const users = accounts.map((a) => auth.newUser(a.name, "hunter2", a.role));
+  const users = accounts.map((a) => auth.newUser(a.name, "hunter2x", a.role));
   auth.saveConfig({ users, sessionSecret: SECRET });
 
   const app = express();
@@ -77,7 +77,7 @@ describe("who may manage accounts", () => {
     ]);
     const routes: [string, RequestInit][] = [
       ["/users", { method: "GET" }],
-      ["/users", { method: "POST", body: JSON.stringify({ username: "mallory", password: "hunter2" }) }],
+      ["/users", { method: "POST", body: JSON.stringify({ username: "mallory", password: "hunter2x" }) }],
       [`/users/${ids.ada}`, { method: "DELETE" }],
       [`/users/${ids.ada}/role`, { method: "POST", body: JSON.stringify({ role: "user" }) }],
       ["/instance-name", { method: "POST", body: JSON.stringify({ name: "mine" }) }],
@@ -94,7 +94,7 @@ describe("who may manage accounts", () => {
     for (const id of [ids.ada, "0000000000000000"]) {
       const refused = await call(`/users/${id}/password`, {
         method: "POST",
-        body: JSON.stringify({ newPassword: "letmein" }),
+        body: JSON.stringify({ newPassword: "letmein8" }),
         as: ids.eve,
       });
       expect(refused.status).toBe(403);
@@ -171,7 +171,7 @@ describe("whose current password a change needs", () => {
       expect(wrong.body.error).toBe("Current password is incorrect");
 
       const right = await call(`/users/${id}/password`, {
-        ...body({ currentPassword: "hunter2", newPassword: "hunter22" }),
+        ...body({ currentPassword: "hunter2x", newPassword: "hunter22" }),
         as: id,
       });
       expect(right.status).toBe(200);
@@ -187,10 +187,10 @@ describe("whose current password a change needs", () => {
       { name: "ada", role: "admin" },
       { name: "eve", role: "user" },
     ]);
-    const set = await call(`/users/${ids.eve}/password`, { ...body({ newPassword: "letmein" }), as: ids.ada });
+    const set = await call(`/users/${ids.eve}/password`, { ...body({ newPassword: "letmein8" }), as: ids.ada });
     expect(set.status).toBe(200);
     const eve = auth.findUserByName(auth.loadConfig(), "eve");
-    expect(auth.verifyPassword("letmein", eve?.passwordHash ?? null)).toBe(true);
+    expect(auth.verifyPassword("letmein8", eve?.passwordHash ?? null)).toBe(true);
   });
 
   it("asks for a peer admin's own, so one admin cannot take another's account", async () => {
@@ -199,15 +199,15 @@ describe("whose current password a change needs", () => {
       { name: "bob", role: "admin" },
     ]);
 
-    const refused = await call(`/users/${ids.bob}/password`, { ...body({ newPassword: "letmein" }), as: ids.ada });
+    const refused = await call(`/users/${ids.bob}/password`, { ...body({ newPassword: "letmein8" }), as: ids.ada });
     expect(refused.status).toBe(401);
     expect(refused.body.error).toBe("bob's current password is incorrect");
     // Refused means unchanged, not "changed anyway and reported an error".
     const unchanged = auth.findUserByName(auth.loadConfig(), "bob");
-    expect(auth.verifyPassword("hunter2", unchanged?.passwordHash ?? null)).toBe(true);
+    expect(auth.verifyPassword("hunter2x", unchanged?.passwordHash ?? null)).toBe(true);
 
     const allowed = await call(`/users/${ids.bob}/password`, {
-      ...body({ currentPassword: "hunter2", newPassword: "letmein" }),
+      ...body({ currentPassword: "hunter2x", newPassword: "letmein8" }),
       as: ids.ada,
     });
     expect(allowed.status).toBe(200);
@@ -221,7 +221,7 @@ describe("whose current password a change needs", () => {
       { name: "eve", role: "user" },
     ]);
     expect((await call(`/users/${ids.eve}/role`, { ...body({ role: "admin" }), as: ids.ada })).status).toBe(200);
-    const refused = await call(`/users/${ids.eve}/password`, { ...body({ newPassword: "letmein" }), as: ids.ada });
+    const refused = await call(`/users/${ids.eve}/password`, { ...body({ newPassword: "letmein8" }), as: ids.ada });
     expect(refused.status).toBe(401);
   });
 });
@@ -251,7 +251,7 @@ describe("who a change signs out", () => {
       (
         await call(`/users/${ids.eve}/password`, {
           method: "POST",
-          body: JSON.stringify({ newPassword: "letmein" }),
+          body: JSON.stringify({ newPassword: "letmein8" }),
           as: ids.ada,
         })
       ).status,
@@ -307,7 +307,7 @@ describe("what a write to the config file keeps", () => {
 
     const changed = await call(`/users/${ids.ada}/password`, {
       method: "POST",
-      body: JSON.stringify({ currentPassword: "hunter2", newPassword: "hunter22" }),
+      body: JSON.stringify({ currentPassword: "hunter2x", newPassword: "hunter22" }),
       as: ids.ada,
     });
     expect(changed.status).toBe(200);
@@ -341,7 +341,7 @@ describe("the session a re-grant hands back", () => {
     // the browser, and to expire in half an hour either way.
     const sitting = await call("/login", {
       method: "POST",
-      body: JSON.stringify({ username: "ada", password: "hunter2", staySignedIn: false }),
+      body: JSON.stringify({ username: "ada", password: "hunter2x", staySignedIn: false }),
     });
     expect(ttl(sitting.raw)).toBe(auth.SITTING_TTL_MS);
 
@@ -353,7 +353,7 @@ describe("the session a re-grant hands back", () => {
     if (!ada) throw new Error("no ada");
     const changed = await call(`/users/${ids.ada}/password`, {
       method: "POST",
-      body: JSON.stringify({ currentPassword: "hunter2", newPassword: "hunter22" }),
+      body: JSON.stringify({ currentPassword: "hunter2x", newPassword: "hunter22" }),
       headers: { cookie: `otg_session=${auth.issueToken(config, ada, Date.now(), auth.SITTING_TTL_MS)}` },
     });
     expect(changed.status).toBe(200);
@@ -367,7 +367,12 @@ describe("an inactivity deadline that slides", () => {
     const config = auth.loadConfig();
     const user = auth.findUserById(config, id);
     if (!user) throw new Error("no such account");
-    return { cookie: `otg_session=${auth.issueToken(config, user, Date.now() - ageMs, ttl)}` };
+    // `sec-fetch-site` because only a request the app itself made counts as
+    // somebody being there — the route checks it before renewing anything.
+    return {
+      cookie: `otg_session=${auth.issueToken(config, user, Date.now() - ageMs, ttl)}`,
+      "sec-fetch-site": "same-origin",
+    };
   };
 
   it("renews a used session, leaves an unused one alone, and renews at most every five minutes", async () => {
@@ -403,5 +408,91 @@ describe("an inactivity deadline that slides", () => {
     const out = await call("/status?active=1");
     expect(out.body.expiresIn).toBeNull();
     expect(out.raw.headers.get("set-cookie")).toBeNull();
+  });
+});
+
+describe("a deadline that only the app may slide", () => {
+  it("ignores active=1 on a cross-site navigation", async () => {
+    const { auth, call, ids } = await serve([{ name: "ada", role: "admin" }]);
+    const config = auth.loadConfig();
+    const user = auth.findUserById(config, ids.ada);
+    if (!user) throw new Error("no such account");
+    const stale = `otg_session=${auth.issueToken(config, user, Date.now() - 10 * 60 * 1000, auth.SITTING_TTL_MS)}`;
+
+    // What a link clicked on somebody else's page looks like: the cookie still
+    // rides along under SameSite=Lax, the claim of activity does not.
+    const out = await call("/status?active=1", {
+      headers: { cookie: stale, "sec-fetch-site": "cross-site" },
+    });
+    expect(out.raw.headers.get("set-cookie")).toBeNull();
+    expect(Number(out.body.expiresIn)).toBeLessThan(21 * 60 * 1000);
+  });
+});
+
+describe("password checks are not run in parallel", () => {
+  it("lets one finish before the next starts, however many arrive at once", async () => {
+    const { oneAtATime } = await import("./auth-routes");
+    let running = 0;
+    const overlaps: number[] = [];
+
+    await Promise.all(
+      [10, 0, 5, 0, 1].map((ms) =>
+        oneAtATime(async () => {
+          overlaps.push(++running);
+          await new Promise((resolve) => setTimeout(resolve, ms));
+          running--;
+        }),
+      ),
+    );
+
+    // Each saw itself as the only one running. Without the queue the first
+    // four would all be in flight while the slowest slept.
+    expect(overlaps).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it("does not hand one caller's failure to the next", async () => {
+    const { oneAtATime } = await import("./auth-routes");
+    await expect(oneAtATime(async () => Promise.reject(new Error("wrong password")))).rejects.toThrow("wrong");
+    await expect(oneAtATime(async () => "fine")).resolves.toBe("fine");
+  });
+});
+
+describe("a socket whose session is revoked", () => {
+  it("is dropped within the minute, and a live one is left alone", async () => {
+    vi.useFakeTimers();
+    try {
+      const { auth, ids } = await serve([{ name: "ada", role: "admin" }]);
+      const { gateSocketIO } = await import("./auth-routes");
+      const config = auth.loadConfig();
+      const ada = auth.findUserById(config, ids.ada);
+      if (!ada) throw new Error("no such account");
+
+      let gate: ((socket: unknown, next: (err?: Error) => void) => void) | null = null;
+      gateSocketIO({ use: (fn: never) => (gate = fn) } as never);
+      if (!gate) throw new Error("the gate registered no middleware");
+
+      const socket = {
+        handshake: { headers: { cookie: `otg_session=${auth.issueToken(config, ada)}` } },
+        disconnect: vi.fn(),
+        on: vi.fn(),
+      };
+      let refused: Error | undefined;
+      (gate as (s: unknown, n: (err?: Error) => void) => void)(socket, (err) => {
+        refused = err;
+      });
+      expect(refused).toBeUndefined();
+
+      // Still signed in a minute later.
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(socket.disconnect).not.toHaveBeenCalled();
+
+      // The account is removed — which is exactly what used to leave a shell
+      // running on an open socket.
+      auth.saveConfig({ users: [], sessionSecret: "s".repeat(64) });
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(socket.disconnect).toHaveBeenCalledWith(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

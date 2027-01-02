@@ -36,7 +36,12 @@ export const SITTING_TTL_MS = 30 * 60 * 1000;
  * the cookie is rewritten twelve times an hour at worst.
  */
 export const RENEW_AFTER_MS = 5 * 60 * 1000;
-export const MIN_PASSWORD_LENGTH = 6;
+/**
+ * Eight, not six: what is behind this is a shell on a URL anyone can reach.
+ * Existing passwords are not invalidated — nothing re-checks them — so this
+ * only applies to the next one set.
+ */
+export const MIN_PASSWORD_LENGTH = 8;
 
 const SCRYPT_KEYLEN = 64;
 const SALT_BYTES = 16;
@@ -513,12 +518,21 @@ export function parseCookies(header: string | undefined | null): Record<string, 
  * through the Cloudflare tunnel and over plain http on localhost, and a Secure
  * cookie would never be stored in the localhost case.
  */
-export function sessionCookie(token: string): string {
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax`;
+/**
+ * `secure` when the request that asks for the cookie arrived over HTTPS.
+ *
+ * Not unconditional: the default mode binds the LAN over plain HTTP, and a
+ * `Secure` cookie would simply never be sent back there — the app would ask
+ * for a password and then not remember the answer. Through the quick tunnel
+ * every request is HTTPS, which is the case worth protecting, so the attribute
+ * follows the scheme rather than being set once at build time.
+ */
+export function sessionCookie(token: string, secure = false): string {
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
-export function clearedSessionCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export function clearedSessionCookie(secure = false): string {
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
 /** The account this request is signed in as, or null. */

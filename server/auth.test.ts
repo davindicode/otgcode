@@ -60,7 +60,7 @@ describe("validatePassword", () => {
     expect(validatePassword("")).toBe("Password is required");
     expect(validatePassword(undefined)).toBe("Password is required");
     expect(validatePassword(12345678)).toBe("Password is required");
-    expect(validatePassword("short")).toMatch(/at least 6/);
+    expect(validatePassword("short")).toMatch(/at least 8/);
     expect(validatePassword("x".repeat(513))).toBe("Password is too long");
   });
 });
@@ -69,7 +69,7 @@ describe("validatePassword", () => {
 // one below is what the token says and whose key signed it.
 describe("session tokens: signature and expiry", () => {
   /** A config holding one account, whose id is `UID`. */
-  const one = (password = "hunter2") => ({
+  const one = (password = "hunter2x") => ({
     users: [{ ...newUser("ada", password, "admin" as const), id: UID }],
     sessionSecret: SECRET,
   });
@@ -241,7 +241,7 @@ describe("session cookie", () => {
   });
 
   it("expires a sitting token on time", () => {
-    const user = newUser("ada", "hunter2", "admin");
+    const user = newUser("ada", "hunter2x", "admin");
     const config = { users: [user], sessionSecret: SECRET };
     const token = issueToken(config, user, 0, SITTING_TTL_MS);
     expect(readToken(config, token, SITTING_TTL_MS - 1)).not.toBeNull();
@@ -251,8 +251,8 @@ describe("session cookie", () => {
 
 describe("session tokens: what is under the signature", () => {
   const secret = "s".repeat(64);
-  const ada = newUser("ada", "hunter2", "admin");
-  const bob = newUser("bob", "hunter2", "user");
+  const ada = newUser("ada", "hunter2x", "admin");
+  const bob = newUser("bob", "hunter2x", "user");
   const config = { users: [ada, bob], sessionSecret: secret };
 
   it("reports when the session began", () => {
@@ -328,15 +328,15 @@ describe("accounts", () => {
   const config = (users: ReturnType<typeof newUser>[]) => ({ users, sessionSecret: SECRET });
 
   it("matches a name without caring about case, so Dave and dave are one account", () => {
-    const c = config([newUser("Dave", "hunter2", "admin")]);
+    const c = config([newUser("Dave", "hunter2x", "admin")]);
     expect(findUserByName(c, "dave")?.name).toBe("Dave");
     expect(findUserByName(c, "DAVE")?.name).toBe("Dave");
     expect(findUserByName(c, "dav")).toBeUndefined();
   });
 
   it("gives each account an id that a rename cannot change", () => {
-    const a = newUser("ada", "hunter2", "admin");
-    const b = newUser("ada", "hunter2", "admin");
+    const a = newUser("ada", "hunter2x", "admin");
+    const b = newUser("ada", "hunter2x", "admin");
     // Two accounts made from the same name are still two accounts.
     expect(a.id).not.toBe(b.id);
     expect(a.id).toMatch(/^[0-9a-f]{16}$/);
@@ -360,9 +360,9 @@ describe("accounts", () => {
   });
 
   it("knows when removing or demoting someone would leave nobody in charge", () => {
-    const solo = newUser("ada", "hunter2", "admin");
-    const second = newUser("bob", "hunter2", "admin");
-    const plain = newUser("eve", "hunter2", "user");
+    const solo = newUser("ada", "hunter2x", "admin");
+    const second = newUser("bob", "hunter2x", "admin");
+    const plain = newUser("eve", "hunter2x", "user");
 
     expect(isLastAdmin(config([solo, plain]), solo.id)).toBe(true);
     // Not the last once there are two of them.
@@ -403,7 +403,7 @@ describe("the one file that decides who may reach a shell", () => {
     // then answered 401 to a session every other route accepted, and the
     // client reads a 401 as an expiry and shows the lock screen.
     const first = await withConfig(null);
-    const user = first.auth.newUser("ada", "hunter2", "admin");
+    const user = first.auth.newUser("ada", "hunter2x", "admin");
     const before = { users: [user], sessionSecret: SECRET };
     first.auth.saveConfig(before);
 
@@ -497,7 +497,7 @@ describe("the one file that decides who may reach a shell", () => {
 
   it("reads back an account it wrote, and will not be fooled by a forged cookie", async () => {
     const { auth, done } = await withConfig(null);
-    const user = auth.newUser("ada", "hunter2", "admin");
+    const user = auth.newUser("ada", "hunter2x", "admin");
     auth.saveConfig({ users: [user], sessionSecret: SECRET });
     expect(auth.loadConfig().users).toHaveLength(1);
 
@@ -507,7 +507,7 @@ describe("the one file that decides who may reach a shell", () => {
     // for an account that is not there, are both nobody.
     const elsewhere = { ...stored, sessionSecret: "z".repeat(64) };
     expect(auth.requestUser(`${SESSION_COOKIE}=${auth.issueToken(elsewhere, user)}`)).toBeNull();
-    const ghost = auth.newUser("ghost", "hunter2", "user");
+    const ghost = auth.newUser("ghost", "hunter2x", "user");
     expect(auth.requestUser(`${SESSION_COOKIE}=${auth.issueToken({ ...stored, users: [ghost] }, ghost)}`)).toBeNull();
     done();
   });

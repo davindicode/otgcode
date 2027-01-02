@@ -35,7 +35,7 @@ describe("changing your own password from the account menu", () => {
 
     const dialog = screen.getByRole("dialog", { name: /change password/i });
     // Three fields: the current one is required for your own, whoever you are.
-    await userEvent.type(within(dialog).getByPlaceholderText("Current password"), "hunter2");
+    await userEvent.type(within(dialog).getByPlaceholderText("Current password"), "hunter2x");
     await userEvent.type(within(dialog).getByPlaceholderText("New password"), "hunter22");
     await userEvent.type(within(dialog).getByPlaceholderText("Confirm new password"), "hunter22");
     await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
@@ -43,7 +43,7 @@ describe("changing your own password from the account menu", () => {
     expect(calls).toContainEqual({
       url: "/api/auth/users/aa/password",
       method: "POST",
-      body: { currentPassword: "hunter2", newPassword: "hunter22" },
+      body: { currentPassword: "hunter2x", newPassword: "hunter22" },
     });
   });
 
@@ -52,7 +52,7 @@ describe("changing your own password from the account menu", () => {
     await userEvent.click(screen.getByRole("button", { name: "Change password" }));
 
     const dialog = screen.getByRole("dialog", { name: /change password/i });
-    await userEvent.type(within(dialog).getByPlaceholderText("Current password"), "hunter2");
+    await userEvent.type(within(dialog).getByPlaceholderText("Current password"), "hunter2x");
     await userEvent.type(within(dialog).getByPlaceholderText("New password"), "hunter22");
     await userEvent.type(within(dialog).getByPlaceholderText("Confirm new password"), "hunter23");
     await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
