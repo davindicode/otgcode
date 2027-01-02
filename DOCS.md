@@ -519,11 +519,20 @@ hostname. Three things make that work, and all three are already done for you:
   URL.
 - The hostname and the tunnel's pid are recorded in `~/.otgcode/tunnel.json`.
 - `start.sh` reclaims the port with `kill -9`, which skips the old server's
-  shutdown — the part that would otherwise take the tunnel down with it.
+  shutdown — the part that would otherwise take the tunnel down with it — and
+  it signals only the process *listening* on the port. `cloudflared` holds a
+  connection to it for every request it forwards, so anything matching on
+  connections rather than the listener kills the tunnel as well, and an in-app
+  Update is clicked through that very tunnel.
 
-On the next start the recorded tunnel is probed, and kept only if it still
-answers on that port; if it has died, a new one is started and the old process
-cleared away, so there is never a second tunnel for one app.
+On the next start the recorded tunnel is probed through its public hostname
+and kept if it answers. If it does not, cloudflared is asked over its own
+loopback metrics which hostname it serves and whether it still holds a
+connection to Cloudflare — because a resolver that has not caught up or an
+egress filter on this machine is not the tunnel being dead, and giving a
+working hostname up is a lockout on a machine reached only through it. Only a
+tunnel that fails both is replaced, and the old process is cleared away, so
+there is never a second tunnel for one app.
 
 Coming from a build older than 0.3.0, the first update changes the URL: nothing
 there records the tunnel for the new server to find.
