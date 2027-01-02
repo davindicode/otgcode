@@ -14,10 +14,12 @@ import {
   issueToken,
   loadConfig,
   localUsername,
+  RENEW_AFTER_MS,
   type Role,
   requestSession,
   requestUser,
   SESSION_TTL_MS,
+  type Session,
   SITTING_TTL_MS,
   saveConfig,
   sessionCookie,
@@ -127,6 +129,28 @@ function staysSignedIn(req: Request): boolean {
   return !!session && session.expiresAt - session.issuedAt > SITTING_TTL_MS;
 }
 
+/**
+ * Slide a session's deadline forward, at most once every `RENEW_AFTER_MS`.
+ *
+ * Only reached when the client says this request came from somebody using the
+ * app — see `active` on the status route. A renewal keeps the length the
+ * session was granted with, so "stay signed in" still means a deadline nobody
+ * walking away from the machine will reach, and leaving it unticked still
+ * means locking after half an hour of nothing happening.
+ *
+ * Returns the deadline now in force, renewed or not, so the caller can tell
+ * the client when it is.
+ */
+function renewIfDue(req: Request, res: Response, session: Session, now = Date.now()): number {
+  if (now - session.issuedAt < RENEW_AFTER_MS) return session.expiresAt;
+  const config = loadConfig();
+  const user = findUserById(config, session.userId);
+  if (!user) return session.expiresAt;
+  const ttl = staysSignedIn(req) ? SESSION_TTL_MS : SITTING_TTL_MS;
+  res.setHeader("Set-Cookie", sessionCookie(issueToken(config, user, now, ttl)));
+  return now + ttl;
+}
+
 /** What a caller is allowed to know about an account: never the hash. */
 function publicUser(u: User) {
   return { id: u.id, name: u.name, role: u.role, createdAt: u.createdAt };
@@ -139,6 +163,13 @@ export function mountAuthRoutes(app: Express): void {
   router.get("/status", (req, res) => {
     const user = requestUser(req.headers.cookie);
     const session = requestSession(req.headers.cookie);
+    // `active=1` means a person has touched this tab since it last said so —
+    // typing in a terminal included, which is traffic the server never sees as
+    // a request. Without it a session would expire under someone mid-session;
+    // with it on every request instead, a tab polling in the background would
+    // keep one alive forever.
+    const expiresAt =
+      session && req.query.active === "1" ? renewIfDue(req, res, session) : (session?.expiresAt ?? null);
     // Who holds this user's app session. Only answerable once we know who is
     // asking: before sign-in there is no account to ask about, and taking a
     // username here to look one up would tell a stranger which names exist and
@@ -169,6 +200,9 @@ export function mountAuthRoutes(app: Express): void {
       // cleared to show nothing. See `instanceLabel`.
       instanceName: instanceLabel(loadConfig()),
       since: session?.issuedAt ?? null,
+      // How long this session has left, rather than when it ends: a duration
+      // needs no agreement between the host's clock and the browser's.
+      expiresIn: expiresAt === null ? null : Math.max(0, expiresAt - Date.now()),
       busySince: held && !(device !== "" && held.deviceId === device) ? held.since : null,
     });
   });

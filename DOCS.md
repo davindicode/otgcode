@@ -421,8 +421,12 @@ machine.
   shell actually runs as, the host, when the session started and how long ago,
   sign out, and Change password
 - **Stay signed in until I close the browser** on the login screen. Nothing is
-  written to disk either way; unticked, the session also expires after 30
-  minutes
+  written to disk either way; unticked, the session also ends after 30 minutes
+  of nobody touching the tab. Using it slides that deadline forward — a key, a
+  tap, a scroll or coming back to the tab, reported at most once every five
+  minutes — so it is an inactivity timeout rather than a clock that runs out
+  mid-session. The browser locks the app when the deadline passes, without
+  waiting for a request to be refused
 
 > [!WARNING]
 > **Keep the tunnel URL private**, between designated users only — what is

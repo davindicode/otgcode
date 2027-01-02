@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { startActivityBeat } from "~/lib/activity";
 import { watchForExpiredSession } from "~/lib/api";
 import { readShownPane, saveShownPane } from "~/lib/shownPane";
 import { useSplitRoom } from "~/lib/useSplitRoom";
@@ -134,6 +135,7 @@ export default function AppShell() {
     // Installed before anything fetches, so an expiry noticed by any request
     // shows the lock screen rather than a toast nobody can act on.
     watchForExpiredSession();
+    startActivityBeat();
     refreshAuth();
   }, [refreshAuth]);
 

@@ -51,7 +51,12 @@ interface AuthState {
    */
   needsReload: boolean;
 
-  refresh: () => Promise<void>;
+  /**
+   * Re-read the session. `active` says a person has used this tab since the
+   * last time it said so, which is what slides an inactivity deadline forward
+   * — see `startActivityBeat`.
+   */
+  refresh: (active?: boolean) => Promise<void>;
   login: (username: string, password: string, staySignedIn: boolean) => Promise<string | null>;
   logout: () => Promise<void>;
   /**
@@ -88,6 +93,31 @@ async function send(path: string, method: string, body?: unknown): Promise<strin
 
 const post = (path: string, body: unknown) => send(path, "POST", body);
 
+/**
+ * Lock when the session ends, rather than when something next asks the server.
+ *
+ * The socket authenticates once, at its handshake, so an expired session is
+ * invisible to it: the app went on looking signed in, and the first thing to
+ * notice was whichever request happened next — often a file being saved, which
+ * is the worst moment to find out. The server says how long is left, so the
+ * browser can be the one that notices on time.
+ */
+let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** `setTimeout` tops out near 25 days; a 30-day session is woken in hops. */
+const MAX_HOP_MS = 60 * 60 * 1000;
+
+function lockAt(deadline: number | null): void {
+  if (expiryTimer) clearTimeout(expiryTimer);
+  expiryTimer = null;
+  if (deadline === null) return;
+  const wait = Math.max(0, Math.min(deadline - Date.now(), MAX_HOP_MS));
+  expiryTimer = setTimeout(() => {
+    if (Date.now() >= deadline) useAuthStore.getState().lock();
+    else lockAt(deadline);
+  }, wait);
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   loaded: false,
   // Starts false, unlike the version of this that had an optional password: a
@@ -102,12 +132,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   instanceName: "",
   needsReload: false,
 
-  refresh: async () => {
+  refresh: async (active = false) => {
     try {
       // The device id goes along so the server can tell this browser coming
       // back from a second device holding the session — the same distinction
       // the socket handshake makes.
-      const res = await fetch(`/api/auth/status?deviceId=${encodeURIComponent(deviceId())}`);
+      const res = await fetch(
+        `/api/auth/status?deviceId=${encodeURIComponent(deviceId())}${active ? "&active=1" : ""}`,
+      );
       const data = (await res.json()) as {
         authenticated: boolean;
         account?: Account | null;
@@ -117,6 +149,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         since?: number | null;
         instanceName?: string;
         busySince?: number | null;
+        expiresIn?: number | null;
       };
       set({
         loaded: true,
@@ -128,6 +161,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         since: typeof data.since === "number" ? data.since : null,
         instanceName: typeof data.instanceName === "string" ? data.instanceName : "",
       });
+
+      // A duration, not a timestamp, so the two clocks never have to agree.
+      lockAt(typeof data.expiresIn === "number" ? Date.now() + data.expiresIn : null);
 
       // Another device holding this account's session outranks everything else
       // on this screen. Only answered once signed in: before that the server
@@ -175,6 +211,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   lock: () => {
+    lockAt(null);
     if (!get().authenticated) return;
     set({ authenticated: false, needsReload: hasSocket() });
   },

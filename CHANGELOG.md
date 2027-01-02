@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A 30-minute session expired while you were using it.** Both session
+  lengths counted from the moment of signing in, so the login screen's "expires
+  after 30 minutes idle" described something the server did not do. A request
+  that the browser says came from somebody using the tab — typing in a terminal
+  included, which the server otherwise never sees — now slides the deadline
+  forward, at most once every five minutes. "Stay signed in" is unchanged and
+  still the way to not be locked out while away from the machine.
+- **The lock screen waited for a request to be refused.** The socket
+  authenticates once, at its handshake, so an expired session was invisible
+  until something next asked the server — usually a file save, which is the
+  worst moment to discover it. The status response now says how long the
+  session has left and the browser locks on time.
 - **A session that lapsed while the app was open lost the tabs and layout
   changed since.** The workspace write queue cleared itself before each
   request and swallowed the failure, so everything queued in the window

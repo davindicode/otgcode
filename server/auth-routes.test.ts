@@ -360,3 +360,48 @@ describe("the session a re-grant hands back", () => {
     expect(ttl(changed.raw)).toBe(auth.SITTING_TTL_MS);
   });
 });
+
+describe("an inactivity deadline that slides", () => {
+  /** A cookie for `id`, issued `ageMs` ago with the length a tick chooses. */
+  const aged = (auth: typeof import("./auth"), id: string, ageMs: number, ttl: number): Record<string, string> => {
+    const config = auth.loadConfig();
+    const user = auth.findUserById(config, id);
+    if (!user) throw new Error("no such account");
+    return { cookie: `otg_session=${auth.issueToken(config, user, Date.now() - ageMs, ttl)}` };
+  };
+
+  it("renews a used session, leaves an unused one alone, and renews at most every five minutes", async () => {
+    const { auth, call, ids } = await serve([{ name: "ada", role: "admin" }]);
+    const stale = aged(auth, ids.ada, 10 * 60 * 1000, auth.SITTING_TTL_MS);
+
+    // Nothing says anybody is there: the deadline keeps counting down.
+    const idle = await call("/status", { headers: stale });
+    expect(idle.raw.headers.get("set-cookie")).toBeNull();
+    expect(Number(idle.body.expiresIn)).toBeLessThan(21 * 60 * 1000);
+
+    // Somebody is: the half hour starts again.
+    const used = await call("/status?active=1", { headers: stale });
+    expect(used.raw.headers.get("set-cookie")).toContain("otg_session=");
+    expect(Number(used.body.expiresIn)).toBeGreaterThan(29 * 60 * 1000);
+
+    // And a second beat inside the window costs no cookie.
+    const again = await call("/status?active=1", { headers: aged(auth, ids.ada, 60_000, auth.SITTING_TTL_MS) });
+    expect(again.raw.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("renews a stay-signed-in session at its own length, not the sitting one", async () => {
+    const { auth, call, ids } = await serve([{ name: "ada", role: "admin" }]);
+    const stale = aged(auth, ids.ada, 10 * 60 * 1000, auth.SESSION_TTL_MS);
+
+    const used = await call("/status?active=1", { headers: stale });
+    expect(used.raw.headers.get("set-cookie")).toContain("otg_session=");
+    expect(Number(used.body.expiresIn)).toBeGreaterThan(29 * 24 * 60 * 60 * 1000);
+  });
+
+  it("says nothing about a deadline to a caller without a session", async () => {
+    const { call } = await serve([{ name: "ada", role: "admin" }]);
+    const out = await call("/status?active=1");
+    expect(out.body.expiresIn).toBeNull();
+    expect(out.raw.headers.get("set-cookie")).toBeNull();
+  });
+});

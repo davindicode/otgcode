@@ -21,6 +21,21 @@ export const SESSION_COOKIE = "otg_session";
  */
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SITTING_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * How stale a session has to be before using the app renews it.
+ *
+ * Both TTLs are absolute from the moment the token was issued, so a sitting
+ * session used to end mid-sentence thirty minutes after signing in, however
+ * busy the half hour had been. Renewing slides that deadline forward, which
+ * turns it into what it was always meant to be: an inactivity timeout.
+ *
+ * Not on every request, because a renewal is a new cookie on the response and
+ * the app makes a lot of requests. Five minutes is short enough that the
+ * deadline is never more than five minutes out of date, and long enough that
+ * the cookie is rewritten twelve times an hour at worst.
+ */
+export const RENEW_AFTER_MS = 5 * 60 * 1000;
 export const MIN_PASSWORD_LENGTH = 6;
 
 const SCRYPT_KEYLEN = 64;
