@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Passwords must now be eight characters, up from six.** Existing ones are
   not invalidated, since nothing re-checks a password that already verifies —
   but six was the weakest number in front of a shell on a public URL.
+- **`pnpm audit` is clean again** — 20 advisories had accumulated since 0.3.0,
+  1 critical and 7 high. `ws`, under socket.io and so under every terminal, was
+  the one in the request path; the rest are build and test dependencies. All
+  closed by moving the version-scoped overrides forward, no major bumps.
+- **The socket stopped hammering a handshake it cannot pass.** A refusal put
+  the lock screen up but left `reconnectionAttempts: Infinity` retrying every
+  second behind it. It stands down now and is rebuilt by the reload that
+  signing back in does anyway.
 - **Only the app itself may say a session is in use.** `active=1` is honoured
   on a same-origin request and ignored otherwise, so a link somebody clicked
   cannot extend a session under `SameSite=Lax`.

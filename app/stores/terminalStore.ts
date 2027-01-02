@@ -264,6 +264,11 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     socket.on("connect_error", (err: Error & { data?: { since?: number } }) => {
       if (err?.message === "unauthorized") {
         useAuthStore.getState().lock();
+        // And stop trying: the handshake is refused for as long as the session
+        // is gone, and `reconnectionAttempts` is Infinity — so this retried
+        // every second behind the lock screen. Signing back in reloads the
+        // page (`needsReload`), which is what builds the socket again.
+        socket.disconnect();
         return;
       }
       if (err?.message === "busy") {
